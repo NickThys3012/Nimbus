@@ -365,10 +365,10 @@ public class FlightImageHandlerTests
         public Task<IReadOnlyList<FlightPreparationImage>> ListAsync(Guid flightId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<FlightPreparationImage>>(_rows.Where(i => i.FlightPreparationId == flightId).ToList());
 
-        public Task SetOrderAsync(Guid flightId, IReadOnlyList<Guid> orderedImageIds, CancellationToken ct = default)
+        public Task<bool> SetOrderAsync(Guid flightId, IReadOnlyList<Guid> orderedImageIds, CancellationToken ct = default)
         {
             NewOrder = [.. orderedImageIds];
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
 
         public Task<bool> DeleteAsync(Guid flightId, Guid imageId, CancellationToken ct = default)

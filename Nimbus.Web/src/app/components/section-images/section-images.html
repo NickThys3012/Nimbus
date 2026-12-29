@@ -60,13 +60,13 @@
           <span class="dim">{{ size(img.sizeBytes) }}</span>
         </div>
         <div class="tools">
-          <button class="icon" type="button" data-testid="image-up" aria-label="Move earlier" [disabled]="first || !!editor.busyId()" (click)="editor.move(img.id, -1)">
+          <button class="icon" type="button" data-testid="image-up" aria-label="Move earlier" [disabled]="first || !!editor.busyId() || editor.uploading()" (click)="editor.move(img.id, -1)">
             <i aria-hidden="true" class="ti ti-arrow-up"></i>
           </button>
-          <button class="icon" type="button" data-testid="image-down" aria-label="Move later" [disabled]="last || !!editor.busyId()" (click)="editor.move(img.id, 1)">
+          <button class="icon" type="button" data-testid="image-down" aria-label="Move later" [disabled]="last || !!editor.busyId() || editor.uploading()" (click)="editor.move(img.id, 1)">
             <i aria-hidden="true" class="ti ti-arrow-down"></i>
           </button>
-          <button class="icon danger" type="button" data-testid="image-remove" aria-label="Remove image" [disabled]="!!editor.busyId()" (click)="editor.remove(img.id)">
+          <button class="icon danger" type="button" data-testid="image-remove" aria-label="Remove image" [disabled]="!!editor.busyId() || editor.uploading()" (click)="editor.remove(img.id)">
             <i aria-hidden="true" class="ti ti-trash"></i>
           </button>
         </div>

@@ -38,14 +38,30 @@ public sealed class FlightImageRepository(AppDbContext db) : IFlightImageReposit
             .ToListAsync(ct);
     }
 
-    public async Task SetOrderAsync(Guid flightId, IReadOnlyList<Guid> orderedImageIds, CancellationToken ct = default)
+    public async Task<bool> SetOrderAsync(Guid flightId, IReadOnlyList<Guid> orderedImageIds, CancellationToken ct = default)
     {
+        // Serializable, so an upload or delete cannot slip in between the "every image once" check and the write.
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+
         var rows = await db.FlightPreparationImages
             .Where(i => i.FlightPreparationId == flightId && orderedImageIds.Contains(i.Id))
             .ToListAsync(ct);
+        if (rows.Count == 0 || rows.Count != orderedImageIds.Count) return false;
+
+        var section = rows[0].Section;
+        if (rows.Any(r => r.Section != section)) return false;
+        var inSection = await db.FlightPreparationImages
+            .CountAsync(i => i.FlightPreparationId == flightId && i.Section == section, ct);
+        if (inSection != rows.Count) return false;
+
+        var position = new Dictionary<Guid, int>(orderedImageIds.Count);
+        for (var n = 0; n < orderedImageIds.Count; n++) position[orderedImageIds[n]] = n;
         foreach (var row in rows)
-            row.Order = orderedImageIds.ToList().IndexOf(row.Id);
+            row.Order = position[row.Id];
+
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
     }
 
     public async Task<bool> DeleteAsync(Guid flightId, Guid imageId, CancellationToken ct = default)

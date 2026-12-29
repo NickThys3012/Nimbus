@@ -42,10 +42,13 @@ public sealed class ReorderFlightImagesCommandHandler : IRequestHandler<ReorderF
             throw new ForbiddenException(nameof(FlightPreparation), request.FlightId);
         }
 
+        const string stale = "The list must contain every image of the section exactly once; reload and try again.";
         var current = (await _images.ListAsync(request.FlightId, ct)).Where(i => i.Section == request.Section).Select(i => i.Id).ToHashSet();
         if (request.ImageIds.Count != current.Count || !current.SetEquals(request.ImageIds))
-            throw new ValidationException([new ValidationFailure("imageIds", "The list must contain every image of the section exactly once; reload and try again.")]);
+            throw new ValidationException([new ValidationFailure("imageIds", stale)]);
 
-        await _images.SetOrderAsync(request.FlightId, request.ImageIds, ct);
+        // The repository re-checks inside a transaction; false means the section changed since the check above.
+        if (!await _images.SetOrderAsync(request.FlightId, request.ImageIds, ct))
+            throw new ValidationException([new ValidationFailure("imageIds", stale)]);
     }
 }

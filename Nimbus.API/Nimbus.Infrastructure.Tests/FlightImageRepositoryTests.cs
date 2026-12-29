@@ -81,6 +81,19 @@ public class FlightImageRepositoryTests
     }
 
     [Test]
+    public async Task SetOrder_RefusesAListThatMissesAnImageOfTheSection()
+    {
+        var flight = await NewFlightAsync();
+        var ids = new[] { await AddAsync(flight, FlightPreparationSection.Meteo), await AddAsync(flight, FlightPreparationSection.Meteo), await AddAsync(flight, FlightPreparationSection.Meteo) };
+
+        await using (var db = CreateContext())
+            Assert.That(await new FlightImageRepository(db).SetOrderAsync(flight, [ids[1], ids[0]]), Is.False);
+
+        await using var read = CreateContext();
+        Assert.That((await new FlightImageRepository(read).ListAsync(flight)).Select(i => i.Id), Is.EqualTo(ids), "nothing was written");
+    }
+
+    [Test]
     public async Task List_IsPerFlight_AndDeleteRemovesTheRow()
     {
         var flight = await NewFlightAsync();

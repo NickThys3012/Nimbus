@@ -17,7 +17,7 @@ public interface IFlightImageRepository
     Task<IReadOnlyList<FlightPreparationImage>> ListAsync(Guid flightId, CancellationToken ct = default);
 
     /// <summary>Sets <c>Order</c> to the position in <paramref name="orderedImageIds" /> for those images of the flight, in one save.</summary>
-    Task SetOrderAsync(Guid flightId, IReadOnlyList<Guid> orderedImageIds, CancellationToken ct = default);
+    Task<bool> SetOrderAsync(Guid flightId, IReadOnlyList<Guid> orderedImageIds, CancellationToken ct = default);
 
     /// <summary>Removes the row. False when it was already gone.</summary>
     Task<bool> DeleteAsync(Guid flightId, Guid imageId, CancellationToken ct = default);

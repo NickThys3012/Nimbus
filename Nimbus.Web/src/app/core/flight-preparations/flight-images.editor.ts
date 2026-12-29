@@ -41,6 +41,8 @@ export class FlightImagesEditor {
   /** The image whose reorder/remove request is in flight; its buttons are disabled meanwhile. */
   readonly busyId = signal<string | null>(null);
   readonly hasFlight = computed(() => this.flightId !== null);
+  /** Reorder and remove wait for running uploads: the server needs the full section in a reorder request. */
+  readonly uploading = computed(() => this.uploads().some((u) => u.state === 'uploading'));
 
   /** Points the editor at a flight and section; null (a flight not saved yet) means images cannot be attached. */
   bind(flightId: string | null, section: string): void {
@@ -126,35 +128,45 @@ export class FlightImagesEditor {
     const list = this.images();
     const from = list.findIndex((i) => i.id === imageId);
     const to = from + by;
-    if (!flightId || from < 0 || to < 0 || to >= list.length || this.busyId()) return;
+    if (!flightId || from < 0 || to < 0 || to >= list.length || this.busyId() || this.uploading()) return;
 
     const next = [...list];
     [next[from], next[to]] = [next[to], next[from]];
     this.busyId.set(imageId);
     this.problem.set(null);
-    this.api.reorder(flightId, this.section, next.map((i) => i.id)).subscribe({
+    const section = this.section;
+    const current = () => this.flightId === flightId && this.section === section;
+    this.api.reorder(flightId, section, next.map((i) => i.id)).subscribe({
       next: () => {
+        if (!current()) return;
         this.images.set(next.map((i, order) => ({ ...i, order })));
         this.busyId.set(null);
       },
       error: (e) => {
+        if (!current()) return;
         this.busyId.set(null);
         this.problem.set(describe(e, 'The order could not be saved.'));
+        // 422: the section changed elsewhere; show its real state.
+        if (e instanceof HttpErrorResponse && e.status === 422) this.load(flightId);
       },
     });
   }
 
   remove(imageId: string): void {
     const flightId = this.flightId;
-    if (!flightId || this.busyId()) return;
+    if (!flightId || this.busyId() || this.uploading()) return;
     this.busyId.set(imageId);
     this.problem.set(null);
+    const section = this.section;
+    const current = () => this.flightId === flightId && this.section === section;
     this.api.remove(flightId, imageId).subscribe({
       next: () => {
+        if (!current()) return;
         this.images.update((all) => all.filter((i) => i.id !== imageId));
         this.busyId.set(null);
       },
       error: (e) => {
+        if (!current()) return;
         this.busyId.set(null);
         this.problem.set(describe(e, 'The image could not be removed.'));
       },
