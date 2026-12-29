@@ -2,15 +2,17 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
   OnDestroy,
   signal,
+  untracked,
 } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { catchError, debounceTime, finalize, map, Observable, of, Subject, Subscription, take, tap } from 'rxjs';
+import { catchError, debounceTime, EMPTY, finalize, map, Observable, of, Subject, Subscription, switchMap, take, tap } from 'rxjs';
 
 import { Banner } from '../../components/banner/banner';
 import { Button } from '../../components/button/button';
@@ -18,13 +20,17 @@ import { Modal } from '../../components/modal/modal';
 import { SectionCard } from '../../components/section-card/section-card';
 import { formatDayMonthTime } from '../../core/format/dates';
 import { type CanComponentDeactivate } from '../../guards/unsaved-changes-guard';
-import { ApiError, FlightPreparationsService } from '../../core/api-client';
+import { ApiError, type FlightAssessmentDto, FlightAssessmentService, FlightPreparationsService } from '../../core/api-client';
 import { BalloonsStore } from '../../core/balloons/balloons.store';
+import { PilotsStore } from '../../core/pilots/pilots.store';
+import { buildAssessmentRequest } from '../../core/flight-preparations/assessment-request';
+import { verdictClass, verdictLabel } from '../../core/flight-preparations/verdict';
 import { LaunchLocationsStore } from '../../core/launch-locations/launch-locations.store';
 import {
   countInvalidLeaves,
   checklistProgress,
   createFlightPreparationForm,
+  createWindLevelGroup,
   diffingSectionIds,
   type FlightPreparationForm,
   type FlightPreparationFormValue,
@@ -32,6 +38,12 @@ import {
   nextFlightSlot,
   sectionCompletionStatus,
 } from '../../core/flight-preparations/flight-preparation-form';
+import { defaultPaxBriefing } from '../../core/flight-preparations/pax-briefing-template';
+import { metarMeta } from '../../core/flight-preparations/metar-meta';
+import { plannedLocalHour } from '../../core/flight-preparations/hourly-forecast-fetcher';
+import { MetarTafFetcher } from '../../core/flight-preparations/metar-taf-fetcher';
+import { WindProfileFetcher } from '../../core/flight-preparations/wind-profile-fetcher';
+import { SunTimesLoader } from '../../core/flight-preparations/sun-times-loader';
 import { FlightListStore } from '../../core/flight-preparations/flight-list.store';
 import { flightTitle, fromDto, toRequestDto } from '../../core/flight-preparations/flight-preparation.mapper';
 import { FlightPreparationDraftStore } from '../../core/flight-preparations/flight-preparation-draft.store';
@@ -83,6 +95,7 @@ interface SectionErrorSummary {
     OfpSection,
     PaxBriefingSection,
   ],
+  providers: [MetarTafFetcher, WindProfileFetcher, SunTimesLoader],
   templateUrl: './flight-preparation-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './flight-preparation-form.css',
@@ -94,6 +107,10 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
   private readonly draftStore = inject(FlightPreparationDraftStore);
   private readonly api = inject(FlightPreparationsService);
   private readonly listStore = inject(FlightListStore);
+  protected readonly fetcher = inject(MetarTafFetcher);
+  /** Shared with the Meteo section, which shows its result and the overwrite question; the header action fills it too. */
+  protected readonly wind = inject(WindProfileFetcher);
+  protected readonly sun = inject(SunTimesLoader);
   private readonly balloonsStore = inject(BalloonsStore);
   private readonly locationsStore = inject(LaunchLocationsStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -198,12 +215,51 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
     return balloon ? `${location.name} · ${balloon.registration}` : location.name;
   });
 
-  /** The selected launch location's coordinates, for the weather and sunrise features. */
-  readonly launchCoordinates = computed(() => {
+  /**
+   * The selected launch location's coordinates, for the weather and sunrise features. Compared by value: every form change
+   * recomputes this, and a fresh object each time would make the fetchers treat an unchanged place as "the pilot moved the
+   * launch location" and silently drop an answer that is still on its way.
+   */
+  readonly launchCoordinates = computed(
+    () => {
+      this.formVersion();
+      const id = this.form().controls.general.controls.launchLocationId.value;
+      const location = this.locationsStore.list().find((l) => l.id === id);
+      return location ? { latitude: Number(location.latitude), longitude: Number(location.longitude) } : null;
+    },
+    { equal: (a, b) => a?.latitude === b?.latitude && a?.longitude === b?.longitude },
+  );
+
+  /** The planned take-off hour as a UTC ISO string, so the wind profile is for that hour; null (current hour) until date and time are filled in. */
+  protected readonly flightHourUtc = computed(() => {
+    this.formVersion();
+    const g = this.form().controls.general.controls;
+    const date = g.flightDate.value;
+    const time = g.flightTime.value;
+    if (!date || !time) return null;
+    const at = new Date(`${date}T${time}`);
+    return Number.isNaN(at.getTime()) ? null : at.toISOString();
+  });
+
+  /** The flight's date as typed (`yyyy-MM-dd`), for the sunrise and sunset of that day. */
+  private readonly flightDateValue = computed(() => {
+    this.formVersion();
+    return this.form().controls.general.controls.flightDate.value;
+  });
+
+  /** The planned take-off hour as typed (the launch site's local time), to highlight it in the hourly forecast. */
+  protected readonly plannedHour = computed(() => {
+    this.formVersion();
+    const g = this.form().controls.general.controls;
+    return plannedLocalHour(g.flightDate.value, g.flightTime.value);
+  });
+
+  /** The selected launch location, for what depends on it: whether METAR/TAF can be fetched and for which station. */
+  protected readonly launchStation = computed(() => {
     this.formVersion();
     const id = this.form().controls.general.controls.launchLocationId.value;
     const location = this.locationsStore.list().find((l) => l.id === id);
-    return location ? { latitude: Number(location.latitude), longitude: Number(location.longitude) } : null;
+    return { chosen: !!location, icaoCode: location?.icaoCode ?? null };
   });
 
   /** Site elevation, envelope volume and take-off temperature that feed the total-lift calculation in section 05. */
@@ -230,7 +286,41 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
     return { windSpeedKt: entered(c.windSpeedKt), visibilityKm: entered(c.visibilityKm), capeJPerKg: entered(c.capeJPerKg) };
   });
 
+  private readonly pilotsStore = inject(PilotsStore);
+  private readonly assessmentApi = inject(FlightAssessmentService);
+
+  /**
+   * The one server-side assessment, shown in the status strip so changing wind, visibility or CAPE moves the Go/No-Go badge
+   * right where the pilot is editing. Section 05 shows the same numbers; both come from the API, never from the client.
+   */
+  protected readonly assessment = toSignal(
+    toObservable(
+      computed(() => {
+        this.formVersion();
+        const pilot = this.pilotsStore.list().find((p) => p.id === this.pilotId());
+        return buildAssessmentRequest(this.form().controls.loadCalculation.getRawValue(), Number(pilot?.weightKg ?? 0), this.weatherContext());
+      }),
+    ).pipe(
+      debounceTime(150),
+      switchMap((requestBody) => this.assessmentApi.postApiFlightAssessment({ requestBody }).pipe(catchError(() => of(null)))),
+    ),
+    { initialValue: null as FlightAssessmentDto | null },
+  );
+  protected readonly verdictLabel = verdictLabel;
+  protected readonly verdictClass = verdictClass;
+
   constructor() {
+    // The Fetch button needs to know which launch location the form has.
+    effect(() => this.fetcher.station.set(this.launchStation()));
+    effect(() => this.wind.coordinates.set(this.launchCoordinates()));
+    effect(() => this.wind.hourUtc.set(this.flightHourUtc()));
+    effect(() => this.sun.coordinates.set(this.launchCoordinates()));
+    effect(() => this.sun.date.set(this.flightDateValue()));
+    effect(() => {
+      const times = this.sun.times();
+      const g = this.form().controls.general.controls;
+      untracked(() => this.sun.fill(times, g.sunriseTime, g.sunsetTime));
+    });
     this.hydrate(this.initialRouteId);
     // Route param changes (including the id this component assigns to itself on first autosave,
     // guarded against by `lastKnownId`) rebuild the form for that flight's draft.
@@ -312,7 +402,8 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
       case 'General':
         return v.general.flightDate && v.general.flightTime ? `${v.general.flightDate} · ${v.general.flightTime}` : null;
       case 'Meteo':
-        return v.meteo.windSpeedKt ? `${v.meteo.windSpeedKt} kt · ${v.meteo.windDirectionDeg}°` : null;
+        // The METAR's station and time ("EBAW · 08:50Z") when there is one, as in the form mockup; else the wind.
+        return metarMeta(v.meteo.metar) ?? (v.meteo.windSpeedKt ? `${v.meteo.windSpeedKt} kt · ${v.meteo.windDirectionDeg}°` : null);
       case 'Checklists': {
         const { done, total } = checklistProgress(v.checklists);
         return done > 0 ? `${done}/${total}` : null;
@@ -334,6 +425,18 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
     if (group.dirty) return this.isExistingFlight() ? 'edited' : null;
     if (this.draftDiffSectionIds().has(id)) return 'from-draft';
     return null;
+  }
+
+  /**
+   * The single Fetch action in the Meteo header (issue #50): METAR, TAF and the wind profile in one go. Each part is its own
+   * request and reports for itself, so one failing (or being impossible, e.g. no ICAO code) never blocks the others. The
+   * section opens so the results, or the reasons nothing was fetched, are in view.
+   */
+  protected fetchMeteo(): void {
+    this.setExpanded('Meteo', true);
+    const meteo = this.form().controls.meteo;
+    void this.fetcher.fetch(meteo);
+    void this.wind.fetch(meteo.controls.windLevels, () => createWindLevelGroup(this.fb));
   }
 
   protected goBack(): void {
@@ -482,6 +585,12 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
           updatedAt: stored.updatedDate ?? new Date(0).toISOString(),
         })),
         catchError((error: unknown) => {
+          // 403: the flight exists but is not this user's to edit (shared with them, or they are an
+          // admin). Show it read-only instead of an editor that could never save.
+          if (error instanceof ApiError && error.status === 403) {
+            void this.router.navigate(['/flights', id], { replaceUrl: true });
+            return EMPTY;
+          }
           // 404: an id only this browser knows (a draft not saved yet). Anything else is a real
           // failure: do not pretend the flight is new, or saving would duplicate or overwrite it.
           if (!(error instanceof ApiError && error.status === 404)) {
@@ -513,7 +622,11 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
 
     const form = createFlightPreparationForm(this.fb);
     if (valueToUse) hydrateFlightPreparationForm(form, this.fb, valueToUse);
-    else form.controls.general.patchValue(nextFlightSlot());
+    else {
+      form.controls.general.patchValue(nextFlightSlot());
+      // A new flight starts with the standard passenger briefing, ready to adapt.
+      form.controls.paxBriefing.patchValue(defaultPaxBriefing());
+    }
     form.markAsPristine();
 
     this.replaceForm(form);

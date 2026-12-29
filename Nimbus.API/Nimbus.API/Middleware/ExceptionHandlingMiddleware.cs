@@ -52,9 +52,16 @@ public class ExceptionHandlingMiddleware
         {
             ValidationException ve => (HttpStatusCode.UnprocessableEntity,
                 "Validation failed", ve.Errors),
+            // Before DomainException, which it derives from: an object-store outage is not the caller's mistake.
+            ObjectStorageException => (HttpStatusCode.BadGateway,
+                "The file store is unavailable, please try again.", null),
             DomainException => (HttpStatusCode.BadRequest,
                 ex.Message, null),
             NotFoundException => (HttpStatusCode.NotFound,
+                ex.Message, null),
+            ForbiddenException => (HttpStatusCode.Forbidden,
+                ex.Message, null),
+            ProviderUnavailableException => (HttpStatusCode.BadGateway,
                 ex.Message, null),
             ProcessingException => (HttpStatusCode.BadRequest,
                 ex.Message, null),

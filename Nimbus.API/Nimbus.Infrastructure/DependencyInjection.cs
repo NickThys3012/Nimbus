@@ -7,12 +7,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Nimbus.Application.Common.Interfaces;
+using Nimbus.Application.Features.FlightPreparations.Images;
+using Nimbus.Application.Features.Weather;
 using Nimbus.Domain.Interfaces;
+using Nimbus.Infrastructure.Http;
 using Nimbus.Infrastructure.Identity;
+using Nimbus.Infrastructure.Imaging;
 using Nimbus.Infrastructure.Persistence;
 using Nimbus.Infrastructure.Persistence.Repositories;
 using Nimbus.Infrastructure.Services;
 using Nimbus.Infrastructure.Storage;
+using Nimbus.Infrastructure.Weather;
 namespace Nimbus.Infrastructure;
 
 public static class DependencyInjection
@@ -77,7 +82,11 @@ public static class DependencyInjection
         services.AddScoped<IUserProfileRepository, UserProfileRepository>();
         services.AddScoped<IOfpSettingsRepository, OfpSettingsRepository>();
         services.AddScoped<IFlightPreparationRepository, FlightPreparationRepository>();
+        services.AddScoped<IFlightImageRepository, FlightImageRepository>();
+        services.Configure<ImageUploadOptions>(config.GetSection(ImageUploadOptions.SectionName));
+        services.AddSingleton<IImageInspector, SkiaImageInspector>();
         services.AddScoped<IFlightListReader, FlightListReader>();
+        services.AddScoped<IFlightDetailReader, FlightDetailReader>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IBalloonUsageReader, NoFlightsBalloonUsageReader>();
 
@@ -91,6 +100,7 @@ public static class DependencyInjection
         services.AddHostedService<LoginEventWriterService>();
 
         AddObjectStorage(services, config);
+        services.AddExternalProviders(config);
 
         // Tagged "ready" (issue #97): /health/ready runs only checks carrying this tag, so
         // SQL Server and MinIO gate readiness while /health/live — which runs no checks at

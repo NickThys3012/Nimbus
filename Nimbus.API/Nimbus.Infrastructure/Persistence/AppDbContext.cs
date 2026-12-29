@@ -159,8 +159,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             e.Property(f => f.DewPointC).HasPrecision(5, 2);
             e.Property(f => f.QnhHpa).HasPrecision(6, 2);
             e.Property(f => f.Precipitation).HasMaxLength(200);
-            e.Property(f => f.Metar).HasMaxLength(500);
-            e.Property(f => f.Taf).HasMaxLength(1000);
+            // Fetched reports are stored whole (issue #44): a TAF with many change groups, or a METAR with long remarks, must fit.
+            e.Property(f => f.Metar).HasMaxLength(1000);
+            e.Property(f => f.Taf).HasMaxLength(2000);
 
             e.Property(f => f.AirspaceStructureNotes).HasMaxLength(2000);
             e.Property(f => f.AirspaceRestrictions).HasMaxLength(2000);
@@ -235,6 +236,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
             e.Property(i => i.Section).HasConversion<string>().HasMaxLength(30);
             e.Property(i => i.ObjectKey).IsRequired().HasMaxLength(1024);
             e.Property(i => i.ContentType).IsRequired().HasMaxLength(100);
+            e.Property(i => i.ThumbnailObjectKey).HasMaxLength(1024);
             e.HasIndex(i => new { i.FlightPreparationId, i.Section, i.Order });
         });
 

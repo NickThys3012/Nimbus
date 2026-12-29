@@ -164,8 +164,15 @@ behaves like a missing one (`null`/`false`).
 | `POST` | `/api/flight-preparations` | Create. The caller becomes the owner and the flight starts as `Planned`. |
 | `PUT` | `/api/flight-preparations/{id}` | Replace the form-owned fields, passengers and wind levels. |
 
-- **Owner only.** Another user's flight answers 404, same as a missing one. Opening a flight
-  that is shared with you is not supported yet; the list shows shared flights but `GET` does not.
+- **Who may do what.** `GET /{id}` (the edit form's load) and `PUT` are for the owner **and an admin**
+  (the flight-detail mockup gives an admin every owner action). For anyone else, including a viewer the
+  flight is only shared with: `403` when the flight exists, `404` when it does not. The repository stays
+  owner-scoped, so an admin's update is made *as the flight's owner* (the access check supplies the owner
+  id) and ownership never moves to the admin. See "Flight detail view" for reading.
+- **Known limit.** The form's balloon, pilot and location pickers list the *signed-in* user's reference
+  data. An admin editing someone else's flight keeps the stored ids as long as those pickers are not
+  touched, but cannot pick the owner's other balloons, and the API does not yet check that a referenced
+  balloon, pilot or location belongs to the flight's owner.
 - **`FlightPreparationRequestDto` is exactly what the form owns.** An update loads the stored row
   (read-only), applies the request onto it and hands it to `UpdateAsync`, so the columns the form
   does not own (status, flight outcome, simulation settings, precipitation, trajectory, KML) keep
@@ -183,6 +190,97 @@ behaves like a missing one (`null`/`false`).
 - **Client.** Saving never throws away work: a failed request keeps the form dirty and the local
   autosave; a successful one removes the autosave and refreshes the flight list. A flight id the
   server does not know (404) is treated as an unsaved draft; any other load error blocks saving.
+
+## Passenger briefing (issue #35)
+
+Section 09 stores the briefing as one HTML string in `PaxBriefingText`, edited with `ngx-quill` (Quill 2).
+
+- **Standard briefing.** A new flight starts with `PAX_BRIEFING_TEMPLATE_HTML`
+  (`core/flight-preparations/pax-briefing-template.ts`): inflation, in flight, landing, after the
+  flight. `PaxBriefingVersion` records which version of the wording a flight started from.
+  Saved flights keep what is stored; the template is never applied over them.
+- **Customized flag.** `PaxBriefingIsCustom` is derived, not ticked: it is true whenever the text
+  differs from the template. "Reset to template" restores the text, version and flag and touches no
+  other section.
+- **Sanitised on the server.** Create and update run the text through `IRichTextSanitizer`
+  (`RichTextSanitizer`, HtmlSanitizer with an allow-list) before it reaches the repository. Kept:
+  `p br strong b em i u s h1-h3 ol ul li blockquote a`. Dropped: every attribute except a link's
+  `href`, every other tag together with its content, and links that are not `http`, `https`,
+  `mailto` or `tel`. Links get `rel="noopener noreferrer"`. A briefing with nothing visible (the
+  editor's empty `<p><br></p>`) is stored as null. The raw HTML is capped at 20,000 characters.
+- **Display.** Anything shown read-only goes through `Nimbus-rich-text-view`, which binds a plain
+  `[innerHTML]` so Angular's sanitiser runs too. Do not use `quill-view-html` for display: it
+  bypasses Angular's sanitiser unless told otherwise.
+- **Editor formats** are limited to what the sanitiser keeps (headings, bold, italic, underline,
+  strike, lists, quote, link), so nothing typed is silently dropped on save.
+- **PDF export.** Not built yet. The export must render the stored (already sanitised) HTML; see the
+  note in the PR for #35.
+
+## Flight detail view (issue #41)
+
+`GET /api/flight-preparations/{id}/detail` returns `FlightDetailDto`: the dossier (`details`, the same
+shape the form saves), the single assessment (weights, lift margin, Go/No-Go), the flight's balloon,
+pilot and launch-location names, the viewer's role and permissions, and the uploaded images with
+short-lived download links. The page is `/flights/:id`; the flight list rows open it, and its Edit
+action leads to the form.
+
+- **Access is decided in `FlightDetailReader`, not the UI.** Owner, then admin (bypasses the share
+  check), then an active share (a revoked share grants nothing). The reader answers "exists, but not
+  yours" separately from "does not exist", so the API says `403` or `404`; a soft-deleted flight does
+  not exist for anyone. No flight data leaves the reader for a viewer who may not see it.
+- **Permissions** (`FlightPermissions`, computed per request): reading and exporting is open to every
+  viewer; edit, delete, share and mark-as-flown belong to the owner and to an admin; a viewer the flight
+  is only shared with gets none of them. The page shows an action only when its permission is true and
+  the action exists; today that is Edit. Export PDF, Duplicate, share, mark as flown and delete get their
+  buttons with their own stories (they only need to read `permissions`).
+- **Layout.** Built to `nimbus-flight-detail.html` (in `../Nimbus mocups/`, one level above the repo): a
+  header (title, a "date · time · balloon and type · pilot" line, a role badge for shared and admin
+  views, a read-only note), a status strip (total, lift, margin, Go/No-Go) and one document card with
+  grouped key/value rows, the checklists as tick lines, the passengers as a small table and the
+  briefing in a box. Not built: the route map and the "after the flight" block (no trajectory or
+  outcome data yet), and the Export PDF and Duplicate buttons. Differences kept on purpose: a back link,
+  the balloon weight snapshot and max altitude rows, and English text (the mockup is Dutch).
+- **Names are the owner's.** Balloon, pilot and location are resolved from the flight owner's reference
+  data, including entries the owner has since soft-deleted, never from the viewer's own lists.
+- **One assessment.** The strip and the margin come from `IFlightAssessmentService`, the
+  same service the list uses, fed with the flight's weight snapshot (falling back to the balloon for
+  rows without one). Like the list, it judges against the *viewer's* Go/No-Go thresholds.
+- **403 and 404 go to the flight list.** The auth interceptor leaves a 403 on `GET /flight-preparations/{id}`
+  and `/detail` to the pages (every other 403 still goes to the access-denied screen). The detail page
+  sends the viewer to `/flights`; the edit form sends a viewer who may only read to `/flights/:id`.
+- **Rendering.** `buildDetailSections` (pure) turns the DTO into the nine sections in form order; the
+  page only displays them. Empty values show a dash. The briefing goes through `Nimbus-rich-text-view`
+  (Angular's sanitiser). An image whose link cannot be made is left out rather than failing the view.
+
+## Deleting a flight (issue #43)
+
+`DELETE /api/flight-preparations/{id}` answers `204`. The page offers it on the flight detail view,
+only when `permissions.canDelete` is true, behind a dialog that names the flight and says it is
+permanent.
+
+- **Decision: a hard delete.** The row is removed, not flagged. The rest of the app soft-deletes
+  reference data so that old flights keep resolving a balloon or location; a flight is the thing being
+  resolved, so nothing needs it afterwards. Two reasons not to keep a hidden copy: passenger names and
+  weights are personal data that should be gone when the pilot says so, and a flight's images and KML
+  track are files in object storage that would otherwise stay for good. The confirmation therefore says
+  plainly: *This permanently deletes the flight with its passengers, wind levels, images and shares.
+  This can't be undone.* (Trade-off accepted: a flight deleted by mistake cannot be recovered.)
+- **What goes with it.** Passengers, wind levels, images and shares are removed by the database's
+  `ON DELETE CASCADE` foreign keys, soft-deleted rows included (a test asserts every table is empty for
+  the flight). Revoking access is therefore automatic: shared viewers' links stop working.
+- **Files.** The repository returns the object keys the flight referenced; the handler then removes the
+  image files (`FlightImages` bucket) and the KML track (`FlightTracks`) best effort. The row is the
+  source of truth, so a storage failure neither blocks nor undoes the delete: the file is logged as
+  orphaned (`Flight {FlightId} is deleted but its file {Key} ... is orphaned`) and the rest are still
+  tried. A malformed stored key is skipped with a warning.
+- **Who.** The owner and an admin (an admin deletes on the owner's behalf: the owner-scoped repository
+  is asked as the flight's owner). Anyone else who can see the flight gets `403` and the attempt is
+  logged as a warning (user, flight, viewer role) before anything is touched; a flight that does not
+  exist is `404` and is not logged as an attempt. A successful delete is logged at information level
+  with who deleted it and in which role.
+- **Client.** The dialog stays open with a message when the server refuses or fails (nothing was
+  removed), a repeated click cannot send a second request, a `404` (someone deleted it first) counts as
+  done, and the flight's local autosave draft is dropped so it cannot resurface in the form.
 
 ## Flight list (issue #40)
 

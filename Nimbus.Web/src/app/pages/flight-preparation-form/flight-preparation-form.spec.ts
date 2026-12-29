@@ -1,3 +1,4 @@
+import { FlightImagesApi } from '../../core/flight-preparations/flight-images.api';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
@@ -14,7 +15,10 @@ import {
   LaunchLocationsService,
   LiftCalculationService,
   PilotsService,
+  SolarService,
+  WeatherService,
 } from '../../core/api-client';
+import { PAX_BRIEFING_TEMPLATE_HTML, PAX_BRIEFING_TEMPLATE_VERSION } from '../../core/flight-preparations/pax-briefing-template';
 import { toRequestDto } from '../../core/flight-preparations/flight-preparation.mapper';
 import { LOCAL_STORAGE } from '../../services/theme-service';
 
@@ -33,6 +37,9 @@ describe('FlightPreparationFormPage', () => {
   /** The flights "stored on the server" for this test, by id. */
   let server: Record<string, FlightPreparationDto>;
   let flightsApi: Record<string, ReturnType<typeof vi.fn>>;
+  let assessmentApi: ReturnType<typeof vi.fn<(request: unknown) => unknown>>;
+  let weatherApi: { getApiWeatherMetarTaf: ReturnType<typeof vi.fn>; getApiWeatherWindProfile: ReturnType<typeof vi.fn> };
+  let solarApi: { getApiSolarSunTimes: ReturnType<typeof vi.fn> };
 
   const httpError = (status: number) =>
     new ApiError({ method: 'GET', url: '/api/flight-preparations' } as never, { url: '', ok: false, status, statusText: '', body: null }, `HTTP ${status}`);
@@ -49,6 +56,20 @@ describe('FlightPreparationFormPage', () => {
     } as Storage;
     email = 'pilot.a@example.com';
     server = {};
+    assessmentApi = vi.fn().mockReturnValue(
+      of({ totalWeightKg: 0, passengersWeightKg: 0, marginKg: 0, liftSufficient: null, goNoGoVerdict: 'unknown' }),
+    );
+    weatherApi = {
+      getApiWeatherWindProfile: vi.fn().mockReturnValue(
+        of({ model: 'icon_seamless', levels: [{ altitudeM: 300, directionDeg: 245, speedKt: 9, temperatureC: 17 }] }),
+      ),
+      getApiWeatherMetarTaf: vi.fn().mockReturnValue(of({ station: 'EBDM', metar: 'EBDM 100850Z 08003KT 0400 FG Q1013', taf: 'TAF EBDM 100800Z 1009/1018 09006KT 0500 FG BKN001\n  BECMG 1009/1011 6000 NSW SCT010' })),
+    };
+    solarApi = {
+      getApiSolarSunTimes: vi.fn().mockReturnValue(
+        of({ date: '2026-08-08', condition: 'normal', sunriseUtc: '', solarNoonUtc: '', sunsetUtc: '', timeZone: 'Europe/Brussels', sunrise: '06:12', solarNoon: '13:38', sunset: '21:04' }),
+      ),
+    };
     flightsApi = {
       getApiFlightPreparations: vi.fn().mockReturnValue(of({ items: [], totalCount: 0, page: 1, pageSize: 20 })),
       getApiFlightPreparations1: vi.fn(({ id }: { id: string }) => (server[id] ? of(server[id]) : throwError(() => httpError(404)))),
@@ -72,6 +93,7 @@ describe('FlightPreparationFormPage', () => {
       imports: [FlightPreparationFormPage],
       providers: [
         provideRouter([]),
+        { provide: FlightImagesApi, useValue: { list: () => of([]) } },
         { provide: AuthStore, useValue: { email: () => email } },
         { provide: LOCAL_STORAGE, useValue: mockStorage },
         { provide: BalloonsService, useValue: { getApiBalloons: () => of(balloons) } },
@@ -79,12 +101,11 @@ describe('FlightPreparationFormPage', () => {
         { provide: LiftCalculationService, useValue: { getApiLiftCalculationTotalLift: () => of({ totalLiftKg: 0 }) } },
         {
           provide: FlightAssessmentService,
-          useValue: {
-            postApiFlightAssessment: () =>
-              of({ totalWeightKg: 0, passengersWeightKg: 0, marginKg: 0, liftSufficient: null, goNoGoVerdict: 'unknown' }),
-          },
+          useValue: { postApiFlightAssessment: (a: unknown) => assessmentApi(a) },
         },
         { provide: FlightPreparationsService, useValue: flightsApi },
+        { provide: WeatherService, useValue: weatherApi },
+        { provide: SolarService, useValue: solarApi },
         { provide: LaunchLocationsService, useValue: { getApiLaunchLocations: () => of(locations) } },
         {
           provide: ActivatedRoute,
@@ -165,6 +186,28 @@ describe('FlightPreparationFormPage', () => {
     expect(q<HTMLInputElement>('flight-time')?.value).toMatch(/^(07|19):00$/);
   });
 
+  it('starts a new flight with the standard passenger briefing, not customized', async () => {
+    const { fixture } = await createComponent();
+
+    expect(fixture.componentInstance['form']().controls.paxBriefing.getRawValue()).toEqual({
+      paxBriefingText: PAX_BRIEFING_TEMPLATE_HTML,
+      paxBriefingVersion: PAX_BRIEFING_TEMPLATE_VERSION,
+      paxBriefingIsCustom: false,
+    });
+    expect(fixture.componentInstance['form']().dirty).toBe(false);
+  });
+
+  it('keeps the stored briefing of a saved flight instead of replacing it with the template', async () => {
+    seedSavedFlight('flight-1', { paxBriefing: { paxBriefingText: '<p>my own</p>', paxBriefingVersion: 'old', paxBriefingIsCustom: true } });
+    const { fixture } = await createComponent('flight-1');
+
+    expect(fixture.componentInstance['form']().controls.paxBriefing.getRawValue()).toEqual({
+      paxBriefingText: '<p>my own</p>',
+      paxBriefingVersion: 'old',
+      paxBriefingIsCustom: true,
+    });
+  });
+
   it('snapshots the picked balloon weights onto a new flight', async () => {
     const { fixture, q } = await createComponent(null, [balloon]);
     const select = q<HTMLSelectElement>('balloon')!;
@@ -213,6 +256,234 @@ describe('FlightPreparationFormPage', () => {
 
     expect(fixture.componentInstance.launchCoordinates()).toEqual({ latitude: 51.4, longitude: 4.9 });
     expect(q('launch-coordinates')?.textContent).toContain('51.4');
+  });
+
+  describe('sunrise and sunset from the NOAA calculation (issue #49, form mockup)', () => {
+    async function pickLocation(withDate = '2026-08-08') {
+      const ctx = await createComponent(null, [], [location]);
+      const date = ctx.q<HTMLInputElement>('flight-date')!;
+      date.value = withDate;
+      date.dispatchEvent(new Event('input'));
+      const select = ctx.q<HTMLSelectElement>('launch-location')!;
+      select.value = 'l1';
+      select.dispatchEvent(new Event('change'));
+      ctx.fixture.detectChanges();
+      await ctx.fixture.whenStable();
+      ctx.fixture.detectChanges();
+      return ctx;
+    }
+
+    it('fills Sunrise and Sunset for the launch location and the flight date', async () => {
+      const { q } = await pickLocation();
+
+      expect(solarApi.getApiSolarSunTimes).toHaveBeenCalledWith(expect.objectContaining({ latitude: 51.4, longitude: 4.9, date: '2026-08-08' }));
+      expect(q<HTMLInputElement>('sunrise')!.value).toBe('06:12');
+      expect(q<HTMLInputElement>('sunset')!.value).toBe('21:04');
+      expect(q('sun-note')?.textContent).toContain('NOAA');
+    });
+
+    it('keeps a time the pilot typed', async () => {
+      const ctx = await createComponent(null, [], [location]);
+      const sunrise = ctx.q<HTMLInputElement>('sunrise')!;
+      sunrise.value = '05:50';
+      sunrise.dispatchEvent(new Event('input'));
+      const date = ctx.q<HTMLInputElement>('flight-date')!;
+      date.value = '2026-08-08';
+      date.dispatchEvent(new Event('input'));
+      const select = ctx.q<HTMLSelectElement>('launch-location')!;
+      select.value = 'l1';
+      select.dispatchEvent(new Event('change'));
+      ctx.fixture.detectChanges();
+      await ctx.fixture.whenStable();
+      ctx.fixture.detectChanges();
+
+      expect(ctx.q<HTMLInputElement>('sunrise')!.value).toBe('05:50');
+      expect(ctx.q<HTMLInputElement>('sunset')!.value).toBe('21:04');
+    });
+
+    it('calculates nothing until a launch location is picked', async () => {
+      const { q } = await createComponent(null, [], [location]);
+
+      expect(solarApi.getApiSolarSunTimes).not.toHaveBeenCalled();
+      expect(q('sun-note')).toBeNull();
+    });
+  });
+
+  describe('status strip with the live Go/No-Go badge (issue #50, form mockup)', () => {
+    const settle = async (ctx: { fixture: { detectChanges(): void; whenStable(): Promise<unknown> } }) => {
+      await new Promise((r) => setTimeout(r, 250)); // the assessment request is debounced
+      ctx.fixture.detectChanges();
+      await ctx.fixture.whenStable();
+      ctx.fixture.detectChanges();
+    };
+
+    it('shows the verdict the API returns, and asks the API again with the new wind, visibility and CAPE as they change', async () => {
+      const ctx = await createComponent(null, [], [location]);
+      await ctx.expandSection('Meteo');
+      await settle(ctx);
+      expect(ctx.q('status-gonogo-value')?.textContent?.trim()).toBe('N/A');
+
+      assessmentApi.mockReturnValue(of({ totalWeightKg: 412, passengersWeightKg: 200, marginKg: 56, liftSufficient: true, goNoGoVerdict: 'red' }));
+      const set = (id: string, value: string) => {
+        const input = ctx.q<HTMLInputElement>(id)!;
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+      };
+      set('wind-speed', '22');
+      set('visibility', '3');
+      set('cape', '900');
+      await settle(ctx);
+
+      expect(assessmentApi).toHaveBeenLastCalledWith({ requestBody: expect.objectContaining({ windSpeedKt: 22, visibilityKm: 3, capeJPerKg: 900 }) });
+      expect(ctx.q('status-gonogo-value')?.textContent?.trim()).toBe('NO-GO');
+      expect(ctx.q('status-gonogo')?.className).toContain('nogo');
+      expect(ctx.q('status-total')?.textContent).toContain('412');
+      expect(ctx.q('status-margin')?.textContent).toContain('+56');
+    });
+
+    it('never computes the verdict itself: when the API fails the badge says N/A', async () => {
+      assessmentApi.mockReturnValue(throwError(() => new Error('down')));
+      const ctx = await createComponent(null, [], [location]);
+      await settle(ctx);
+      expect(ctx.q('status-gonogo-value')?.textContent?.trim()).toBe('N/A');
+    });
+  });
+
+  describe('METAR/TAF fetch in the Meteo header (issue #44, form mockup)', () => {
+    const withIcao = { ...location, id: 'l2', name: 'Dendermonde', icaoCode: 'EBDM' };
+
+    async function open() {
+      const ctx = await createComponent(null, [], [location, withIcao]);
+      const pick = async (id: string) => {
+        const select = ctx.q<HTMLSelectElement>('launch-location')!;
+        select.value = id;
+        select.dispatchEvent(new Event('change'));
+        ctx.fixture.detectChanges();
+        await ctx.fixture.whenStable();
+        ctx.fixture.detectChanges();
+      };
+      const button = () => ctx.q<HTMLButtonElement>('fetch-metar-taf')!;
+      const flush = async () => {
+        ctx.fixture.detectChanges();
+        await ctx.fixture.whenStable();
+        ctx.fixture.detectChanges();
+      };
+      const meteoSummary = () => ctx.el.querySelector('[data-section="Meteo"] [data-testid="section-summary"]')?.textContent?.trim() ?? null;
+      return { ...ctx, pick, button, flush, meteoSummary };
+    }
+
+    it('puts a "Fetch" button with a refresh icon in the section header, beside, not inside, the toggle, even while collapsed', async () => {
+      const { el, button } = await open();
+
+      expect(el.querySelector('[data-section="Meteo"] .card-body')).toBeNull();
+      expect(button()).not.toBeNull();
+      expect(button().textContent?.trim()).toBe('Fetch');
+      expect(button().querySelector('.ti-refresh')).not.toBeNull();
+      expect(button().closest('.card-header')).not.toBeNull();
+      expect(button().closest('.card-head')).toBeNull();
+      expect(el.querySelectorAll('[data-testid="fetch-metar-taf"]').length).toBe(1);
+    });
+
+    it('is not offered on any other section', async () => {
+      const { el } = await open();
+      expect(el.querySelectorAll('[data-section]:not([data-section="Meteo"]) .card-action').length).toBe(0);
+    });
+
+    it('is blocked, and shows why once opened, until the launch location has an ICAO code', async () => {
+      const { button, pick, flush, q, el } = await open();
+
+      expect(button().getAttribute('aria-disabled')).toBe('true');
+      expect(button().getAttribute('title')).toContain('Pick a launch location');
+
+      // A location without an ICAO code still has coordinates, so the wind part of the action is possible: not blocked.
+      await pick('l1');
+      expect(button().getAttribute('aria-disabled')).toBeNull();
+
+      button().click(); // METAR/TAF is impossible and says why; the wind profile is fetched regardless
+      await flush();
+      expect(el.querySelector('[data-section="Meteo"] .card-body')).not.toBeNull();
+      expect(q('fetch-blocked')?.textContent).toContain('no ICAO code');
+      expect(weatherApi.getApiWeatherMetarTaf).not.toHaveBeenCalled();
+      expect(weatherApi.getApiWeatherWindProfile).toHaveBeenCalledTimes(1);
+
+      await pick('l2');
+      expect(button().getAttribute('aria-disabled')).toBeNull();
+      expect(q('fetch-blocked')).toBeNull();
+    });
+
+    it('is one action: METAR, TAF and the wind by altitude are filled together, and a failing wind fetch leaves the METAR and TAF in place', async () => {
+      const { button, pick, flush, q } = await open();
+      await pick('l2');
+
+      button().click();
+      await flush();
+      expect(weatherApi.getApiWeatherMetarTaf).toHaveBeenCalledTimes(1);
+      expect(weatherApi.getApiWeatherWindProfile).toHaveBeenCalledTimes(1);
+      expect((q('metar') as HTMLTextAreaElement).value).toContain('EBDM 100850Z');
+      expect((q('wind-level-altitude-0') as HTMLInputElement).value).toBe('300');
+
+      weatherApi.getApiWeatherWindProfile.mockReturnValue(throwError(() => new Error('down')));
+      weatherApi.getApiWeatherMetarTaf.mockReturnValue(of({ station: 'EBDM', metar: 'EBDM 100950Z 09004KT 9999 Q1012', taf: null }));
+      button().click();
+      await flush();
+      expect((q('metar') as HTMLTextAreaElement).value).toContain('EBDM 100950Z');
+      expect(q('wind-failed')).not.toBeNull();
+    });
+
+    it('fetches for the picked location, opens the section and shows the result there', async () => {
+      const { button, pick, flush, q, el } = await open();
+      await pick('l2');
+
+      button().click();
+      await flush();
+
+      expect(weatherApi.getApiWeatherMetarTaf).toHaveBeenCalledWith({ icao: 'EBDM' });
+      expect(el.querySelector('[data-section="Meteo"] .card-body')).not.toBeNull();
+      expect(q<HTMLTextAreaElement>('metar')?.value).toBe('EBDM 100850Z 08003KT 0400 FG Q1013');
+      expect(q<HTMLTextAreaElement>('taf')?.value.split('\n')).toHaveLength(2);
+      expect(q('fetch-ok')?.textContent).toContain('Fetched the METAR and TAF for EBDM');
+    });
+
+    it('shows the METAR station and observation time in the header, as in the mockup', async () => {
+      const { button, pick, flush, meteoSummary } = await open();
+      await pick('l2');
+      expect(meteoSummary()).toBeNull();
+
+      button().click();
+      await flush();
+
+      expect(meteoSummary()).toBe('EBDM · 08:50Z');
+    });
+
+    it('shows it for a saved flight too, read from its METAR text, not remembered from a fetch', async () => {
+      seedSavedFlight('flight-1', { meteo: { windSpeedKt: 8, windDirectionDeg: 240, visibilityKm: 10, capeJPerKg: 0, temperatureC: 0, dewPointC: 0, qnhHpa: 1018, metar: 'EBAW 081750Z 24006KT 9999 FEW035 19/11 Q1018', taf: '', windLevels: [] } });
+      const { el } = await createComponent('flight-1');
+
+      expect(el.querySelector('[data-section="Meteo"] [data-testid="section-summary"]')?.textContent?.trim()).toBe('EBAW · 17:50Z');
+    });
+
+    it('falls back to the wind in the header while the METAR is empty or free text', async () => {
+      seedSavedFlight('flight-1');
+      const { el } = await createComponent('flight-1');
+
+      expect(el.querySelector('[data-section="Meteo"] [data-testid="section-summary"]')?.textContent?.trim()).toBe('8 kt · 240°');
+    });
+
+    it('shows a provider failure in the section and leaves what the pilot typed alone', async () => {
+      const { button, pick, flush, q, expandSection } = await open();
+      await pick('l2');
+      await expandSection('Meteo');
+      const metar = q<HTMLTextAreaElement>('metar')!;
+      metar.value = 'my own METAR';
+      metar.dispatchEvent(new Event('input'));
+      weatherApi.getApiWeatherMetarTaf.mockReturnValue(throwError(() => httpError(502)));
+
+      button().click();
+      await flush();
+
+      expect(q('fetch-failed')?.textContent).toContain('Your entries are unchanged');
+      expect(q<HTMLTextAreaElement>('metar')?.value).toBe('my own METAR');
+    });
   });
 
   it('shows a save-error banner naming the invalid sections and expands the first one when saving an empty form', async () => {
@@ -277,6 +548,9 @@ describe('FlightPreparationFormPage', () => {
     it('creates a new flight on the server, titled by place and date, then moves to its real id and refreshes the list', async () => {
       const { fixture, q, click } = await createComponent(null, [balloon], [location]);
       fillValid(fixture);
+      // The sunrise/sunset calculation (issue #49) fills its fields once it answers; let it, so it is saved with the rest.
+      await fixture.whenStable();
+      fixture.detectChanges();
 
       await click('save-flight-prep');
 
@@ -285,6 +559,8 @@ describe('FlightPreparationFormPage', () => {
       const body = flightsApi['postApiFlightPreparations'].mock.calls[0][0].requestBody;
       expect(body.title).toBe('Weelde · 2026-08-08');
       expect(body.balloonId).toBe('b1');
+      expect(body.paxBriefingText).toBe(PAX_BRIEFING_TEMPLATE_HTML);
+      expect(body.paxBriefingIsCustom).toBe(false);
       expect(navigate).toHaveBeenCalledWith(['/flight-preparations', 'server-1'], { replaceUrl: true });
       expect(q('saved-tag')).not.toBeNull();
       expect(fixture.componentInstance['form']().dirty).toBe(false);
@@ -342,6 +618,15 @@ describe('FlightPreparationFormPage', () => {
       await click('save-flight-prep');
 
       expect(flightsApi['postApiFlightPreparations']).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends a user who may only view the flight (403) to the read-only view instead of showing an editor', async () => {
+      flightsApi['getApiFlightPreparations1'].mockReturnValue(throwError(() => httpError(403)));
+      const { q } = await createComponent('flight-1', [balloon], [location]);
+
+      expect(navigate).toHaveBeenCalledWith(['/flights', 'flight-1'], { replaceUrl: true });
+      expect(q('load-error-banner')).toBeNull();
+      expect(flightsApi['postApiFlightPreparations']).not.toHaveBeenCalled();
     });
 
     it('blocks saving when the stored flight could not be loaded, instead of overwriting or duplicating it', async () => {

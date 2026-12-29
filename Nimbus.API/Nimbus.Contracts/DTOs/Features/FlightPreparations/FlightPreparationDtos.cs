@@ -1,3 +1,4 @@
+using Nimbus.Contracts.DTOs.Features.FlightAssessment;
 using Nimbus.Domain.Enums;
 namespace Nimbus.Contracts.DTOs.Features.FlightPreparations;
 
@@ -30,6 +31,8 @@ public record FlightPreparationRequestDto
     public decimal? TemperatureC { get; init; }
     public decimal? DewPointC { get; init; }
     public decimal? QnhHpa { get; init; }
+    /// <summary>Free text, e.g. "none" or "light rain after 19:00".</summary>
+    public string? Precipitation { get; init; }
     public string? Metar { get; init; }
     public string? Taf { get; init; }
     public IReadOnlyList<WindLevelDto> WindLevels { get; init; } = [];
@@ -89,3 +92,37 @@ public record PassengerDto(string Name, decimal WeightKg, bool NeedsAssistance, 
 
 /// <summary>A stored dossier: its identity and status plus the form-owned fields.</summary>
 public record FlightPreparationDto(Guid Id, string Status, DateTime? UpdatedDate, FlightPreparationRequestDto Details);
+
+/// <summary>What the signed-in viewer may do with a flight. Computed by the API; the UI only reflects it.</summary>
+public record FlightPermissionsDto(bool CanEdit, bool CanDelete, bool CanShare, bool CanMarkFlown, bool CanExport);
+
+/// <summary>
+///     An uploaded image: its metadata plus short-lived download links. <c>ThumbnailUrl</c> is the small variant for lists
+///     (falls back to the original for images that predate thumbnails); both links expire, so none grants permanent access.
+/// </summary>
+public record FlightImageDto(
+    Guid Id, string Section, string ContentType, string Url, string ThumbnailUrl, long SizeBytes, int Order, DateTime? UploadedAt);
+
+/// <summary>
+///     Everything the read-only flight view shows. <c>ViewerRole</c> is "Owner", "Admin" or "Shared"; <c>OwnerName</c> is set
+///     only when the viewer is not the owner. Names come from the owner's reference data. <c>Assessment</c> is the single
+///     assessment (weights, lift margin, Go/No-Go) every surface uses.
+/// </summary>
+public record FlightDetailDto(
+    Guid Id,
+    string Status,
+    DateTime? FlownAt,
+    string ViewerRole,
+    FlightPermissionsDto Permissions,
+    string? OwnerName,
+    string? BalloonRegistration,
+    string? BalloonType,
+    string? PilotName,
+    string? LaunchLocationName,
+    string? LaunchLocationIcaoCode,
+    FlightAssessmentDto Assessment,
+    FlightPreparationRequestDto Details,
+    IReadOnlyList<FlightImageDto> Images);
+
+/// <summary>The complete new order of one section's images: every image id of that section, first to last.</summary>
+public record ReorderFlightImagesRequest(string Section, IReadOnlyList<Guid> ImageIds);
