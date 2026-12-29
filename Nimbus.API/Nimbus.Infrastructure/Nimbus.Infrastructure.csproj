@@ -14,7 +14,8 @@
         <PackageReference Include="Microsoft.AspNetCore.Http" Version="2.3.14" />
         <PackageReference Include="Microsoft.AspNetCore.Identity" Version="2.3.14" />
         <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
-        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.10" />
+        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.10" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10">
             <PrivateAssets>all</PrivateAssets>
