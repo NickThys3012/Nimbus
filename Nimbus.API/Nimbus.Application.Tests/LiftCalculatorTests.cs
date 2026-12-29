@@ -17,7 +17,7 @@ public class LiftCalculatorTests
     // 1000 m AMSL from sea level: Ta = 15 - 6.5 = 8.5 C (281.65 K); P = 1013.25 * (1 - 0.0065*1000/288.15)^5.256 = 898.7 hPa.
     // 0.3484 * 3000 * P * (1/281.65 - 1/373.15) = 817.83 kg.
     [Test]
-    public void ClimbTo1000m() =>
+    public void ClimbTo1000M() =>
         Assert.That(LiftCalculator.CalculateTotalLiftKg(1000, 0, 15, 100, 3000), Is.EqualTo(817.83).Within(0.05));
 
     // Site at 300 m, max 1500 m (1200 m climb): Ta = 20 - 7.8 = 12.2 C; pressure from 1500 m AMSL; internal 90 C; 4000 m3.
