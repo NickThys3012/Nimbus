@@ -10,7 +10,19 @@
 .map-legend > span { display: flex; align-items: center; gap: 6px; }
 .alt-dot { width: 8px; height: 8px; border-radius: 50%; }
 .map-legend .failed { color: var(--a); }
-.map-legend .source { margin-left: auto; color: var(--fnt); }
+.map-legend .source { color: var(--fnt); }
+
+/* The power-line toggle (issue #56), right-aligned like the mockup's "hoogspanning" legend entry. */
+.power-toggle {
+  margin-left: auto; display: flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--ln2); border-radius: 12px;
+  background: none; color: var(--dim); font: inherit; cursor: pointer;
+}
+.power-toggle[aria-pressed='false'] { opacity: 0.6; }
+.power-toggle[aria-pressed='false'] .power-swatch { background: none; border: 1.5px dashed #e74c3c; }
+.power-toggle:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.power-swatch { width: 8px; height: 8px; border-radius: 50%; background: #e74c3c; box-sizing: border-box; }
+.power-note { color: var(--fnt); }
+.power-note.warn { color: var(--a); }
 
 .placeholder {
   height: 360px; border-radius: 8px; border: 1px dashed var(--ln2); background: var(--chip);

@@ -156,6 +156,7 @@ try
     var loginPermits = builder.Configuration.GetValue("RateLimiting:Login:PermitLimit", 10);
     var loginWindow = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:Login:WindowSeconds", 60));
     var mapTilePermits = builder.Configuration.GetValue("RateLimiting:MapTiles:PermitsPerMinute", 1200);
+    var powerLinePermits = builder.Configuration.GetValue("RateLimiting:PowerLines:PermitsPerMinute", 30);
     builder.Services.AddRateLimiter(limiter =>
     {
         limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -174,6 +175,13 @@ try
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = mapTilePermits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+                }));
+        limiter.AddPolicy(AuthorizationPolicies.PowerLinesRateLimit, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = powerLinePermits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
                 }));
     });
     builder.Services.AddScoped<TokenService>();

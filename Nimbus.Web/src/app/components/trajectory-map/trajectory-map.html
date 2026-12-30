@@ -9,6 +9,22 @@
         @if (failed()) {
           <span class="failed" data-testid="trajectory-failed"><i class="ti ti-alert-triangle" aria-hidden="true"></i>failed: {{ failed() }}</span>
         }
+        <button
+          type="button"
+          class="power-toggle"
+          data-testid="power-toggle"
+          [attr.aria-pressed]="showPowerLines()"
+          [title]="showPowerLines() ? 'Hide high-voltage power lines' : 'Show high-voltage power lines'"
+          (click)="togglePowerLines()"
+        >
+          <span class="power-swatch" aria-hidden="true"></span>power lines
+          @switch (powerLineState()) {
+            @case ('off') { <span class="power-note">off</span> }
+            @case ('loading') { <span class="power-note">loading…</span> }
+            @case ('unavailable') { <span class="power-note warn" data-testid="power-unavailable">unavailable</span> }
+            @case ('too-large') { <span class="power-note">area too large</span> }
+          }
+        </button>
         @if (simulation()?.dataSource; as source) {
           <span class="source">source: {{ source }}</span>
         }

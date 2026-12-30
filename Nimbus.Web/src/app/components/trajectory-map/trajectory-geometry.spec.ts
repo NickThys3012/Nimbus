@@ -6,9 +6,12 @@ import {
   failedAltitudes,
   nearestPoint,
   pointLabel,
+  powerLineArea,
+  powerLineLabel,
   safeColor,
   toDrawn,
   type DrawnPoint,
+  type DrawnTrajectory,
 } from './trajectory-geometry';
 
 function trajectory(ft: number, color: string, points: [number, number][], error: string | null = null): TrajectoryDto {
@@ -124,5 +127,34 @@ describe('trajectory geometry', () => {
     expect(safeColor('red;"><img src=x onerror=alert(1)>')).toBe('#888888');
     expect(safeColor('')).toBe('#888888');
     expect(toDrawn(trajectory(1500, 'javascript:alert(1)', track())).color).toBe('#888888');
+  });
+});
+
+describe('power-line helpers (issue #56)', () => {
+  const track = (points: [number, number][]): DrawnTrajectory => ({
+    altitudeFt: 1500,
+    color: '#2ecc71',
+    points: points.map(([lat, lng]) => ({ lat, lng, altitudeFt: 0, elapsedMinutes: 0 })),
+  });
+
+  it('asks for the area around every track, with a margin', () => {
+    const area = powerLineArea([track([[51.4, 4.95], [51.46, 5.1]]), track([[51.38, 4.97], [51.5, 5.2]])]);
+    expect(area).toEqual({ south: expect.closeTo(51.33), west: expect.closeTo(4.9), north: expect.closeTo(51.55), east: expect.closeTo(5.25) });
+  });
+
+  it('has no area without tracks, and refuses one wider than the endpoint allows', () => {
+    expect(powerLineArea([])).toBeNull();
+    expect(powerLineArea([track([[50, 3], [52.96, 4]])])).toBe('too-large');
+    expect(powerLineArea([track([[50, 3], [52.9, 4]])])).not.toBe('too-large');
+  });
+
+  it('stays inside the valid range near the poles and the date line', () => {
+    expect(powerLineArea([track([[89.99, 179.99], [89.98, 179.98]])])).toEqual({ south: expect.closeTo(89.93), west: expect.closeTo(179.93), north: 90, east: 180 });
+  });
+
+  it('labels a line with its voltages, name and operator', () => {
+    expect(powerLineLabel({ voltageKv: 380, voltagesKv: [380, '150'], name: 'Doel - Mercator', operator: 'Elia' })).toBe('380 / 150 kV · Doel - Mercator · Elia');
+    expect(powerLineLabel({ voltageKv: 150, voltagesKv: [], name: null, operator: null })).toBe('150 kV');
+    expect(powerLineLabel({})).toBe('High-voltage line');
   });
 });
