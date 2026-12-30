@@ -12,9 +12,12 @@ import {
 } from '@angular/core';
 import type { Map as LeafletMap, Marker } from 'leaflet';
 
+import { MapTileLayers } from '../../core/maps/proxied-tile-layer';
+
 /**
  * Small Leaflet preview of one coordinate, so a mistyped latitude or longitude is obvious at a glance.
- * Leaflet is loaded lazily (own chunk). With no valid coordinate the map is replaced by a hint.
+ * Leaflet is loaded lazily (own chunk). Tiles come through the API's same-origin tile proxy (issue #55). With no valid
+ * coordinate the map is replaced by a hint.
  */
 @Component({
   selector: 'Nimbus-location-map',
@@ -49,6 +52,7 @@ export class LocationMap {
   private ready = false;
   private destroyed = false;
   private leaflet: typeof import('leaflet') | null = null;
+  private readonly tiles = inject(MapTileLayers);
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -87,10 +91,7 @@ export class LocationMap {
     if (!this.map || this.map.getContainer() !== el) {
       this.map?.remove();
       this.map = L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false }).setView(point, 13);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      }).addTo(this.map);
+      this.tiles.create(L).addTo(this.map);
       // A divIcon avoids Leaflet's default marker images, which the bundler does not resolve.
       this.marker = L.marker(point, {
         icon: L.divIcon({ className: 'nimbus-pin', html: '<i class="ti ti-map-pin-filled"></i>', iconSize: [34, 34], iconAnchor: [17, 34] }),

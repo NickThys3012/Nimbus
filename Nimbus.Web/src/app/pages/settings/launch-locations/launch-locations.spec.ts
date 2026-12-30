@@ -4,6 +4,7 @@ import { type Mock, vi } from 'vitest';
 
 import LaunchLocations from './launch-locations';
 import { ApiError, type LaunchLocationDto, LaunchLocationsService } from '../../../core/api-client';
+import { MapTileLayers } from '../../../core/maps/proxied-tile-layer';
 
 vi.mock('leaflet', () => {
   const map = { setView: () => map, remove: () => undefined, getContainer: () => null };
@@ -27,7 +28,11 @@ describe('LaunchLocations', () => {
     };
     await TestBed.configureTestingModule({
       imports: [LaunchLocations],
-      providers: [{ provide: LaunchLocationsService, useValue: api }],
+      providers: [
+        { provide: LaunchLocationsService, useValue: api },
+        // The preview map's tiles come through the API proxy (issue #55); not under test here.
+        { provide: MapTileLayers, useValue: { create: () => ({ addTo: () => undefined }) } },
+      ],
     }).compileComponents();
     const fixture = TestBed.createComponent(LaunchLocations);
     await fixture.whenStable();

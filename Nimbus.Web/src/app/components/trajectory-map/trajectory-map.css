@@ -1,0 +1,33 @@
+:host { display: block; }
+
+.map-frame { border: 0.5px solid var(--ln); border-radius: 8px; overflow: hidden; background: var(--inp); }
+.map { height: 360px; background: var(--chip); }
+
+.map-legend {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 8px 12px;
+  border-top: 0.5px solid var(--ln); font-size: 11px; color: var(--dim); font-family: var(--mono);
+}
+.map-legend > span { display: flex; align-items: center; gap: 6px; }
+.alt-dot { width: 8px; height: 8px; border-radius: 50%; }
+.map-legend .failed { color: var(--a); }
+.map-legend .source { margin-left: auto; color: var(--fnt); }
+
+.placeholder {
+  height: 360px; border-radius: 8px; border: 1px dashed var(--ln2); background: var(--chip);
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+}
+.placeholder strong { display: block; color: var(--tx); font-weight: 500; margin-bottom: 4px; }
+.placeholder span { display: block; max-width: 320px; }
+
+/* Leaflet builds these outside Angular's view, so they need ::ng-deep. */
+:host ::ng-deep .nimbus-launch { background: var(--tx); border: 2px solid var(--bg); border-radius: 50%; box-sizing: border-box; }
+:host ::ng-deep .nimbus-landing { background: none; border: 0; }
+:host ::ng-deep .nimbus-landing span {
+  display: block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--bg); box-sizing: border-box;
+}
+:host ::ng-deep .nimbus-track-hit { cursor: crosshair; }
+:host ::ng-deep .nimbus-track-tip { font-family: var(--mono); font-size: 11px; }
+
+@media (max-width: 600px) {
+  .map, .placeholder { height: 240px; }
+}
