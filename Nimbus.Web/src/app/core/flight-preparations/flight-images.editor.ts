@@ -61,7 +61,7 @@ export class FlightImagesEditor {
     this.api.list(flightId).subscribe({
       next: (all) => {
         if (this.flightId !== flightId) return;
-        this.images.set(all.filter((i) => i.section === this.section).sort((a, b) => a.order - b.order));
+        this.images.set(all.filter((i) => i.section === this.section).sort((a, b) => Number(a.order) - Number(b.order)));
         this.loading.set(false);
       },
       error: (e) => {
@@ -112,7 +112,7 @@ export class FlightImagesEditor {
         if (e.kind === 'progress') return this.patch(item.id, { percent: e.percent });
         this.running.delete(item.id);
         this.uploads.update((u) => u.filter((x) => x.id !== item.id));
-        if (this.flightId === flightId) this.images.update((all) => [...all, e.image].sort((a, b) => a.order - b.order));
+        if (this.flightId === flightId) this.images.update((all) => [...all, e.image].sort((a, b) => Number(a.order) - Number(b.order)));
       },
       error: (e) => {
         this.running.delete(item.id);

@@ -35,7 +35,9 @@ export class SectionImages {
     input.value = ''; // the same file can be picked again after a failure
   }
 
-  protected size(bytes: number): string {
+  /** The API client types numbers as `number | string` (.NET serialises them as either), so coerce first. */
+  protected size(value: number | string): string {
+    const bytes = Number(value);
     return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 }
