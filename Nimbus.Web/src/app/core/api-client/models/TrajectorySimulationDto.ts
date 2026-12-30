@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { TrajectoryDto } from './TrajectoryDto';
+import type { TrajectoryLegendEntryDto } from './TrajectoryLegendEntryDto';
 export type TrajectorySimulationDto = {
     model: string;
     dataSource: string;
@@ -10,5 +11,6 @@ export type TrajectorySimulationDto = {
     providerAvailable: boolean;
     windHours: number | string;
     trajectories: Array<TrajectoryDto>;
+    legend: Array<TrajectoryLegendEntryDto>;
 };
 

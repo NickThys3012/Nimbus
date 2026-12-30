@@ -1,4 +1,6 @@
 using MediatR;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nimbus.Application.Features.Trajectory;
 using Nimbus.Application.Features.Trajectory.Queries.SimulateTrajectory;
 using Nimbus.Application.Features.Weather.Queries.GetWindSeries;
 using Nimbus.Contracts.DTOs.Features.Trajectory;
@@ -42,7 +44,12 @@ public class SimulateTrajectoryHandlerTests
     private static SimulateTrajectoryRequestDto Request(int[]? altitudesFt = null, int minutes = 30, DateTime? launch = null, string? model = null) =>
         new(51.4, 4.95, launch ?? Launch, 2, altitudesFt ?? [1500], 1.5, minutes, 60, model);
 
-    private static SimulateTrajectoryQueryHandler Handler(FakeSender s) => new(s, new Clock(Now));
+    private static SimulateTrajectoryQueryHandler Handler(FakeSender s) => new(s, new Clock(Now), NullLogger<SimulateTrajectoryQueryHandler>.Instance);
+
+    private static SimulateTrajectoryQueryHandler Handler(FakeSender s, Func<TrajectoryInput, IReadOnlyList<WindSnapshot>, TrajectoryResult> simulate) =>
+        new(s, new Clock(Now), NullLogger<SimulateTrajectoryQueryHandler>.Instance, simulate);
+
+    private static FakeSender WithWind() => new(q => Series(q, Westerly(Launch), Westerly(Launch.AddHours(1))));
 
     [Test]
     public async Task AsksForTheWindFromLaunchToAnHourAfterLanding_WithTheChosenModel()
@@ -155,7 +162,7 @@ public class SimulateTrajectoryHandlerTests
         var result = new SimulateTrajectoryQueryValidator().Validate(new SimulateTrajectoryQuery(Request([500, 1000, 1500, 2000, 2500, 3000])));
 
         Assert.That(result.IsValid, Is.False);
-        Assert.That(result.Errors.Select(e => e.ErrorMessage), Has.Some.Contains("At most 5 cruise altitudes"));
+        Assert.That(result.Errors.Select(e => e.ErrorMessage), Has.Some.Contains("At most 5 cruise altitudes").And.Some.Contains("you gave 6"));
     }
 
     [Test]

@@ -18,10 +18,11 @@ public sealed class SimulateTrajectoryQueryValidator : AbstractValidator<Simulat
             RuleFor(q => q.Request.DescentRateMps).GreaterThan(0).LessThanOrEqualTo(10);
             RuleFor(q => q.Request.DurationMinutes).InclusiveBetween(1, MaxDurationMinutes);
             RuleFor(q => q.Request.StepSeconds).InclusiveBetween(1, 600);
+            // Duplicates are merged before counting, so 1500, 1500, 2500 is two altitudes. More than five is an error, never cut short.
             RuleFor(q => q.Request.CruiseAltitudesFt)
                 .NotEmpty().WithMessage("Give at least one cruise altitude.")
-                .Must(a => a is null || a.Count <= MaxCruiseAltitudes)
-                .WithMessage($"At most {MaxCruiseAltitudes} cruise altitudes can be simulated at once.");
+                .Must(a => a is null || a.Distinct().Count() <= MaxCruiseAltitudes)
+                .WithMessage(q => $"At most {MaxCruiseAltitudes} cruise altitudes can be compared at once; you gave {q.Request.CruiseAltitudesFt.Distinct().Count()}. Remove some and run again.");
             RuleForEach(q => q.Request.CruiseAltitudesFt).InclusiveBetween(1, 30000)
                 .WithMessage("Each cruise altitude must be between 1 and 30000 ft.");
             RuleFor(q => q.Request.Model)
