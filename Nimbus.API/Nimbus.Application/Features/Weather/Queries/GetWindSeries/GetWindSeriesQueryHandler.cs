@@ -8,7 +8,7 @@ using Nimbus.Contracts.DTOs.Features.Weather;
 namespace Nimbus.Application.Features.Weather.Queries.GetWindSeries;
 
 /// <summary>
-///     Hourly wind snapshots across the pressure levels for the trajectory simulator (issue #47). Reads only. The window is
+///     Hourly wind snapshots across the pressure levels, up to 300 hPa, for the trajectory simulator (issue #47). Reads only. The window is
 ///     clamped to what the model offers from now (no past hours, no hours beyond its horizon) and the shortfall is reported. A
 ///     provider that fails yields an empty series (never null, never an exception); an hour a model has no complete data for is
 ///     a reported gap, never zeros. A successful fetch is cached per model, place and window so a re-run does not refetch;
@@ -76,7 +76,7 @@ public sealed class GetWindSeriesQueryHandler : IRequestHandler<GetWindSeriesQue
         var gaps = new List<DateTime>();
         for (var hour = servedFrom; hour <= servedTo; hour = hour.AddHours(1))
         {
-            if (byHour.TryGetValue(hour, out var raw1) && WindProfileMapper.Map(raw1.Values) is { Missing.Count: 0 } mapping)
+            if (byHour.TryGetValue(hour, out var raw1) && WindProfileMapper.Map(raw1.Values, includeUpperLevels: true) is { Missing.Count: 0 } mapping)
                 snapshots.Add(new WindSnapshotDto(hour, mapping.Levels));
             else
                 gaps.Add(hour);
