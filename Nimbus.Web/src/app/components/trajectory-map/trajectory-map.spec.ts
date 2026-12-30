@@ -1,10 +1,11 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Subject, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { MapTileLayers } from '../../core/maps/proxied-tile-layer';
 
-import type { TrajectoryDto, TrajectorySimulationDto } from '../../core/api-client';
+import { PowerLinesService, type PowerLineCollectionDto, type TrajectoryDto, type TrajectorySimulationDto } from '../../core/api-client';
 import { TrajectoryMap } from './trajectory-map';
 
 const calls = vi.hoisted(() => ({
@@ -16,6 +17,9 @@ const calls = vi.hoisted(() => ({
   clearLayers: vi.fn(),
   tileLayer: vi.fn(),
   tooltip: vi.fn(),
+  createPane: vi.fn(),
+  geoJSON: vi.fn(),
+  removeGeoJson: vi.fn(),
   handlers: [] as ((e: { latlng: { lat: number; lng: number } }) => void)[],
 }));
 
@@ -25,6 +29,10 @@ vi.mock('leaflet', () => {
     remove: calls.remove,
     fitBounds: calls.fitBounds,
     getContainer: () => container.current,
+    createPane: (name: string) => {
+      calls.createPane(name);
+      return { style: {} as Record<string, string> };
+    },
   };
   const group = { addTo: () => group, clearLayers: calls.clearLayers };
   const api = {
@@ -48,6 +56,11 @@ vi.mock('leaflet', () => {
       };
       return line;
     },
+    geoJSON: (data: unknown, opts: unknown) => {
+      calls.geoJSON(data, opts);
+      const layer = { addTo: () => layer, remove: calls.removeGeoJson };
+      return layer;
+    },
     marker: (p: unknown, opts: unknown) => {
       calls.marker(p, opts);
       return { addTo: () => undefined };
@@ -66,6 +79,23 @@ const tileStub = {
       return { addTo: () => undefined };
     },
   },
+};
+
+// The power-line endpoint (issue #56): each test decides what it answers.
+const powerApi = { getApiPowerLines: vi.fn() };
+const powerStub = { provide: PowerLinesService, useValue: powerApi };
+
+const lines: PowerLineCollectionDto = {
+  type: 'FeatureCollection',
+  bbox: [4.9, 51.35, 5.15, 51.51],
+  features: [
+    {
+      type: 'Feature',
+      id: 'way/1',
+      geometry: { type: 'LineString', coordinates: [[4.95, 51.38], [5.05, 51.45]] },
+      properties: { voltageKv: 380, voltagesKv: [380, 150], name: 'Doel - Mercator', operator: 'Elia' },
+    },
+  ],
 };
 
 function trajectory(ft: number, color: string, points: [number, number][], error: string | null = null): TrajectoryDto {
@@ -103,7 +133,7 @@ class Host {
 
 describe('TrajectoryMap', () => {
   async function setup(sim: TrajectorySimulationDto | null = twoTracks()) {
-    await TestBed.configureTestingModule({ imports: [Host], providers: [tileStub] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [Host], providers: [tileStub, powerStub] }).compileComponents();
     const fixture = TestBed.createComponent(Host);
     fixture.componentInstance.sim.set(sim);
     await fixture.whenStable();
@@ -114,6 +144,7 @@ describe('TrajectoryMap', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    powerApi.getApiPowerLines.mockReturnValue(of(lines));
     calls.handlers.length = 0;
   });
 
@@ -209,5 +240,95 @@ describe('TrajectoryMap', () => {
     await fixture.whenStable();
     fixture.destroy();
     expect(calls.remove).toHaveBeenCalledTimes(2);
+  });
+
+  describe('power-line overlay', () => {
+    it('asks for the lines around all tracks, with about 5 km of margin', async () => {
+      await setup();
+      expect(powerApi.getApiPowerLines).toHaveBeenCalledTimes(1);
+      const area = powerApi.getApiPowerLines.mock.calls[0][0];
+      expect(area.south).toBeCloseTo(51.35);
+      expect(area.west).toBeCloseTo(4.9);
+      expect(area.north).toBeCloseTo(51.51);
+      expect(area.east).toBeCloseTo(5.15);
+    });
+
+    it('draws them red and dotted, in a pane under the tracks', async () => {
+      await setup();
+      expect(calls.createPane).toHaveBeenCalledWith('nimbus-power-lines');
+      const [data, opts] = calls.geoJSON.mock.calls.at(-1)!;
+      expect(data).toBe(lines);
+      expect(opts.pane).toBe('nimbus-power-lines');
+      expect(opts.style()).toEqual(expect.objectContaining({ color: '#e74c3c', dashArray: '1 7' }));
+    });
+
+    it('labels a line with its voltages, name and operator on hover', async () => {
+      await setup();
+      const [, opts] = calls.geoJSON.mock.calls.at(-1)!;
+      const bindTooltip = vi.fn();
+      opts.onEachFeature(lines.features[0], { bindTooltip });
+      expect(bindTooltip).toHaveBeenCalledWith('380 / 150 kV · Doel - Mercator · Elia', expect.anything());
+    });
+
+    it('can be toggled off and on from the legend, without fetching again', async () => {
+      const { fixture, el } = await setup();
+      const toggle = el.querySelector<HTMLButtonElement>('[data-testid="power-toggle"]')!;
+      expect(toggle.getAttribute('aria-pressed')).toBe('true');
+
+      toggle.click();
+      await fixture.whenStable();
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      expect(toggle.textContent).toContain('off');
+      expect(calls.removeGeoJson).toHaveBeenCalled();
+      const drawn = calls.geoJSON.mock.calls.length;
+
+      toggle.click();
+      await fixture.whenStable();
+      expect(calls.geoJSON.mock.calls.length).toBe(drawn + 1);
+      expect(powerApi.getApiPowerLines).toHaveBeenCalledTimes(1);
+    });
+
+    it('can start switched off, and then asks nothing', async () => {
+      await TestBed.configureTestingModule({ imports: [Host], providers: [tileStub, powerStub] }).compileComponents();
+      TestBed.overrideComponent(Host, { set: { template: `<Nimbus-trajectory-map [simulation]="sim()" [powerLines]="false" />` } });
+      const fixture = TestBed.createComponent(Host);
+      await fixture.whenStable();
+      await new Promise((r) => setTimeout(r));
+      await fixture.whenStable();
+      expect(powerApi.getApiPowerLines).not.toHaveBeenCalled();
+      expect(calls.map).toHaveBeenCalledTimes(1);
+    });
+
+    it('says the overlay is unavailable when the service fails, and the tracks are still drawn', async () => {
+      powerApi.getApiPowerLines.mockReturnValue(throwError(() => new Error('502')));
+      const { el } = await setup();
+      expect(el.querySelector('[data-testid="power-unavailable"]')).toBeTruthy();
+      expect(el.querySelector('[data-testid="trajectory-map"]')).toBeTruthy();
+      expect(calls.polyline).toHaveBeenCalled();
+      expect(calls.geoJSON).not.toHaveBeenCalled();
+    });
+
+    it('does not fetch again for a new simulation over the same area', async () => {
+      const { fixture } = await setup();
+      fixture.componentInstance.sim.set(twoTracks());
+      await fixture.whenStable();
+      expect(powerApi.getApiPowerLines).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancels a request still on its way when the area changes', async () => {
+      const pending = new Subject<PowerLineCollectionDto>();
+      powerApi.getApiPowerLines.mockReturnValueOnce(pending.asObservable());
+      const { fixture } = await setup();
+      fixture.componentInstance.sim.set(simulation([trajectory(3500, '#f1c40f', [[51.4, 4.95], [51.9, 5.6]])]));
+      await fixture.whenStable();
+      expect(pending.observed).toBe(false);
+      expect(powerApi.getApiPowerLines).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not ask for an area larger than the endpoint allows', async () => {
+      const { el } = await setup(simulation([trajectory(1500, '#2ecc71', [[50.0, 3.0], [53.5, 5.0]])]));
+      expect(powerApi.getApiPowerLines).not.toHaveBeenCalled();
+      expect(el.querySelector('[data-testid="power-toggle"]')?.textContent).toContain('area too large');
+    });
   });
 });

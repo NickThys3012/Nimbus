@@ -35,7 +35,21 @@ public static class ExternalProviderRegistration
         AddNamed(services, config, ProviderClients.StaticMapTiles, StaticMapTilesOptions.SectionName,
             (StaticMapTilesOptions o) => new ProviderHttpSettings(o.TimeoutSeconds, o.Resilience), o => o.BaseUrl, o => o.UserAgent);
         AddMapTiles(services);
+        AddPowerLines(services);
         return services;
+    }
+
+    /// <summary>The power-line overlay's source (issue #56). One instance: its lock must be shared by every request.</summary>
+    private static void AddPowerLines(IServiceCollection services)
+    {
+        const string s = OverpassOptions.SectionName;
+        services.AddOptions<OverpassOptions>()
+            .Validate(o => o.MinVoltageKv is >= 100 and <= 1200,
+                $"{s}:MinVoltageKv must be between 100 and 1200 (the Overpass query already leaves out lines below 100 kV).")
+            .Validate(o => o.CacheHours is >= 1 and <= 24 * 30, $"{s}:CacheHours must be between 1 and 720.")
+            .Validate(o => o.MaxResponseBytes is >= 1024 * 1024 and <= 256 * 1024 * 1024, $"{s}:MaxResponseBytes must be between 1 MB and 256 MB.")
+            .ValidateOnStart();
+        services.AddSingleton<IPowerLineSource, OverpassPowerLineSource>();
     }
 
     /// <summary>The cached tile source behind the map tile proxy (issue #55). One instance: its cache and in-flight requests are shared.</summary>

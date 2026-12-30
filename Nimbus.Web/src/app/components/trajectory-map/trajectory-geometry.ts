@@ -93,3 +93,40 @@ export function pointLabel(p: DrawnPoint): string {
   const time = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
   return `${Math.round(p.altitudeFt).toLocaleString('en-US')} ft · ${time}`;
 }
+
+/** Margin around the tracks when asking for power lines, in degrees (about 5 km): a landing just past the end still shows them. */
+export const POWER_LINE_MARGIN_DEGREES = 0.05;
+
+/** The widest area the power-line endpoint accepts on each side, in degrees (it answers 400 beyond that). */
+export const POWER_LINE_MAX_SPAN_DEGREES = 3;
+
+export interface PowerLineArea {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+/**
+ * The area to ask power lines for: every track plus a margin, kept inside the valid range. Null without tracks, and 'too-large'
+ * when the tracks span more than the endpoint allows (then the overlay says so instead of asking).
+ */
+export function powerLineArea(trajectories: DrawnTrajectory[]): PowerLineArea | 'too-large' | null {
+  const b = boundsOf(trajectories);
+  if (!b) return null;
+  const m = POWER_LINE_MARGIN_DEGREES;
+  const area = {
+    south: Math.max(-90, b[0][0] - m),
+    west: Math.max(-180, b[0][1] - m),
+    north: Math.min(90, b[1][0] + m),
+    east: Math.min(180, b[1][1] + m),
+  };
+  const tooBig = area.north - area.south > POWER_LINE_MAX_SPAN_DEGREES || area.east - area.west > POWER_LINE_MAX_SPAN_DEGREES;
+  return tooBig ? 'too-large' : area;
+}
+
+/** Tooltip text for a power line, e.g. "380 / 150 kV · Doel - Mercator · Elia". */
+export function powerLineLabel(p: { voltagesKv?: (number | string)[] | null; voltageKv?: number | string; name?: string | null; operator?: string | null }): string {
+  const volts = (p.voltagesKv?.length ? p.voltagesKv : [p.voltageKv]).filter((v) => v !== undefined && v !== null).map(Number);
+  return [volts.length ? `${volts.join(' / ')} kV` : 'High-voltage line', p.name, p.operator].filter(Boolean).join(' · ');
+}

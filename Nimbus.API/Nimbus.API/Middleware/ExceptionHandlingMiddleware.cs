@@ -50,6 +50,9 @@ public class ExceptionHandlingMiddleware
     {
         return ex switch
         {
+            // Before ValidationException, which it derives from: an endpoint whose contract asks for 400 on bad input.
+            BadRequestException bre => (HttpStatusCode.BadRequest,
+                "Invalid request", bre.Errors),
             ValidationException ve => (HttpStatusCode.UnprocessableEntity,
                 "Validation failed", ve.Errors),
             // Before DomainException, which it derives from: an object-store outage is not the caller's mistake.
