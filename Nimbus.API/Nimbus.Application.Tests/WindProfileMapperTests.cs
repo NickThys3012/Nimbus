@@ -8,9 +8,9 @@ public class WindProfileMapperTests
     {
         var v = new Dictionary<string, double?> { ["temperature_2m"] = 15 };
         foreach (var h in WindProfileMapper.LowLevelsAglM) { v[$"wind_speed_{h}m"] = 5 + h / 100.0; v[$"wind_direction_{h}m"] = 270; }
-        foreach (var (p, g) in new[] { (950, 540.0), (925, 765.0), (900, 990.0), (850, 1460.0) })
+        foreach (var (p, g) in new[] { (950, 540.0), (925, 765.0), (900, 990.0), (850, 1460.0), (800, 1920.0), (700, 2970.0), (600, 4160.0), (500, 5520.0), (400, 7120.0), (300, 9080.0) })
         {
-            v[$"wind_speed_{p}hPa"] = 12; v[$"wind_direction_{p}hPa"] = 280; v[$"temperature_{p}hPa"] = 10;
+            v[$"wind_speed_{p}hPa"] = 12 + (850 - p) / 50.0; v[$"wind_direction_{p}hPa"] = 280; v[$"temperature_{p}hPa"] = 10;
             v[$"geopotential_height_{p}hPa"] = geopotential ? g : null;
         }
         return v;
@@ -32,6 +32,12 @@ public class WindProfileMapperTests
     [TestCase(925)]
     [TestCase(900)]
     [TestCase(850)]
+    [TestCase(800)]
+    [TestCase(700)]
+    [TestCase(600)]
+    [TestCase(500)]
+    [TestCase(400)]
+    [TestCase(300)]
     public void TheFallbackAltitudes_AgreeWithTheInternationalStandardAtmosphere_WithinAHundredMetres(int hpa)
     {
         var isa = 44330.77 * (1 - Math.Pow(hpa / 1013.25, 0.190263));
@@ -141,6 +147,40 @@ public class WindProfileMapperTests
     {
         Assert.That(WindProfileMapper.RequestedVariables, Has.Member("geopotential_height_950hPa"));
         Assert.That(WindProfileMapper.RequestedVariables, Has.Member("wind_direction_200m"));
+        Assert.That(WindProfileMapper.RequestedVariables, Has.Member("wind_speed_300hPa"));
+        Assert.That(WindProfileMapper.RequestedVariables, Has.Member("geopotential_height_700hPa"));
         Assert.That(WindProfileMapper.RequestedVariables, Is.Unique);
+    }
+
+    // ---- Upper levels, for the trajectory simulator ----
+
+    [Test]
+    public void TheWindProfileTable_StopsAt850Hpa_EvenWhenTheUpperLevelsCameBack()
+    {
+        var m = WindProfileMapper.Map(Full());
+
+        Assert.That(m.Levels.Max(l => l.AltitudeM), Is.EqualTo(1460));
+    }
+
+    // The bug: with 850 hPa (about 1.5 km) on top, every cruise above ~4,500 ft used the same wind and flew the same track.
+    [Test]
+    public void ForTheSimulator_TheLevelsReachUpTo300Hpa_SoEveryAllowedCruiseAltitudeHasItsOwnWind()
+    {
+        var m = WindProfileMapper.Map(Full(), includeUpperLevels: true);
+
+        Assert.That(m.Missing, Is.Empty);
+        Assert.That(m.Levels.Select(l => l.AltitudeM), Is.EqualTo(new[] { 10, 20, 50, 100, 150, 200, 540, 765, 990, 1460, 1920, 2970, 4160, 5520, 7120, 9080 }));
+        Assert.That(m.Levels.Max(l => l.AltitudeM), Is.GreaterThanOrEqualTo(30_000 * 0.3048 - 200), "the simulator accepts cruise altitudes up to 30,000 ft");
+        Assert.That(m.Levels.Select(l => l.SpeedKt).Distinct().Count(), Is.GreaterThan(4), "the upper levels carry their own wind");
+    }
+
+    [Test]
+    public void ForTheSimulator_AMissingUpperLevel_IsMissing_NeverFilledFromTheLevelBelow()
+    {
+        var values = Full();
+        values["wind_speed_700hPa"] = null;
+
+        Assert.That(WindProfileMapper.Map(values, includeUpperLevels: true).Missing, Is.EqualTo(new[] { "700 hPa" }));
+        Assert.That(WindProfileMapper.Map(values).Missing, Is.Empty, "the table does not need it");
     }
 }

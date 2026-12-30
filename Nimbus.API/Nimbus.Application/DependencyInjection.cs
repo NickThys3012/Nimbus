@@ -9,6 +9,7 @@ using Nimbus.Application.Features.Balloons;
 using Nimbus.Application.Features.FlightAssessment;
 using Nimbus.Application.Features.LaunchLocations;
 using Nimbus.Application.Features.Pilots;
+using Nimbus.Application.Features.Trajectory.MapImage;
 using Nimbus.Application.Helpers;
 namespace Nimbus.Application;
 
@@ -29,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<IFlightAssessmentService, FlightAssessmentService>();
         services.AddScoped<IPilotService, PilotService>();
         services.AddScoped<ILaunchLocationService, LaunchLocationService>();
+        services.AddScoped<ITrajectoryMapImageService, TrajectoryMapImageService>();
         services.AddTransient(
             typeof(IPipelineBehavior<,>),
             typeof(ValidationBehaviour<,>));
