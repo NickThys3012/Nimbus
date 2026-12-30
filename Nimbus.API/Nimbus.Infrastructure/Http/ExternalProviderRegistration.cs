@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Nimbus.Application.Common.Interfaces;
 using Nimbus.Application.Features.Weather;
+using Nimbus.Infrastructure.Maps;
 using Nimbus.Infrastructure.Weather;
 namespace Nimbus.Infrastructure.Http;
 
@@ -33,7 +34,21 @@ public static class ExternalProviderRegistration
             (OverpassOptions o) => new ProviderHttpSettings(o.TimeoutSeconds, o.Resilience), o => o.BaseUrl, o => o.UserAgent);
         AddNamed(services, config, ProviderClients.StaticMapTiles, StaticMapTilesOptions.SectionName,
             (StaticMapTilesOptions o) => new ProviderHttpSettings(o.TimeoutSeconds, o.Resilience), o => o.BaseUrl, o => o.UserAgent);
+        AddMapTiles(services);
         return services;
+    }
+
+    /// <summary>The cached tile source behind the map tile proxy (issue #55). One instance: its cache and in-flight requests are shared.</summary>
+    private static void AddMapTiles(IServiceCollection services)
+    {
+        const string s = StaticMapTilesOptions.SectionName;
+        services.AddOptions<StaticMapTilesOptions>()
+            .Validate(o => o.CacheSizeMegabytes is >= 1 and <= 4096, $"{s}:CacheSizeMegabytes must be between 1 and 4096.")
+            .Validate(o => o.DefaultCacheHours is >= 1 and <= 24 * 90, $"{s}:DefaultCacheHours must be between 1 and 2160.")
+            .Validate(o => o.MinCacheMinutes is >= 0 and <= 24 * 60, $"{s}:MinCacheMinutes must be between 0 and 1440.")
+            .Validate(o => o.MaxTileBytes is >= 1024 and <= 10 * 1024 * 1024, $"{s}:MaxTileBytes must be between 1 KB and 10 MB.")
+            .ValidateOnStart();
+        services.AddSingleton<IMapTileSource, CachedMapTileSource>();
     }
 
     private static void AddAviationWeather(IServiceCollection services, IConfiguration config)

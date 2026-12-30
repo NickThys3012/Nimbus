@@ -9,4 +9,7 @@ public static class AuthorizationPolicies
     public const string Authenticated = "Authenticated";
 
     public const string LoginRateLimit = "login";
+
+    /// <summary>Per-IP cap on the map tile proxy (issue #55): generous for panning, but no bulk download through our user agent.</summary>
+    public const string MapTilesRateLimit = "map-tiles";
 }

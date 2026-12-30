@@ -2,6 +2,8 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
+import { MapTileLayers } from '../../core/maps/proxied-tile-layer';
+
 import { LocationMap } from './location-map';
 
 const calls = vi.hoisted(() => ({
@@ -10,7 +12,9 @@ const calls = vi.hoisted(() => ({
   remove: vi.fn(),
   marker: vi.fn(),
   setLatLng: vi.fn(),
+  tileLayer: vi.fn(),
 }));
+
 
 vi.mock('leaflet', () => {
   const container = { current: null as unknown };
@@ -40,6 +44,17 @@ vi.mock('leaflet', () => {
   return { default: api };
 });
 
+// Tiles come through the API proxy (issue #55); that layer has its own spec, so here it is a stub.
+const tileStub = {
+  provide: MapTileLayers,
+  useValue: {
+    create: () => {
+      calls.tileLayer();
+      return { addTo: () => undefined };
+    },
+  },
+};
+
 @Component({
   imports: [LocationMap],
   template: `<Nimbus-location-map [latitude]="lat()" [longitude]="lon()"></Nimbus-location-map>`,
@@ -51,7 +66,7 @@ class Host {
 
 describe('LocationMap', () => {
   async function setup() {
-    await TestBed.configureTestingModule({ imports: [Host] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [Host], providers: [tileStub] }).compileComponents();
     const fixture = TestBed.createComponent(Host);
     await fixture.whenStable();
     await new Promise((r) => setTimeout(r)); // lazy leaflet import
@@ -67,6 +82,7 @@ describe('LocationMap', () => {
     expect(calls.map).toHaveBeenCalledTimes(1);
     expect(calls.setView).toHaveBeenCalledWith([51.02, 4.1], 13);
     expect(calls.marker).toHaveBeenCalledWith([51.02, 4.1]);
+    expect(calls.tileLayer).toHaveBeenCalledTimes(1);
   });
 
   it('moves the marker when the coordinate changes', async () => {
