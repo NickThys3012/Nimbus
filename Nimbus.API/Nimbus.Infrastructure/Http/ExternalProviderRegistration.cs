@@ -36,6 +36,7 @@ public static class ExternalProviderRegistration
             (StaticMapTilesOptions o) => new ProviderHttpSettings(o.TimeoutSeconds, o.Resilience), o => o.BaseUrl, o => o.UserAgent);
         AddMapTiles(services);
         AddPowerLines(services);
+        AddTrajectoryMaps(services, config);
         return services;
     }
 
@@ -63,6 +64,22 @@ public static class ExternalProviderRegistration
             .Validate(o => o.MaxTileBytes is >= 1024 and <= 10 * 1024 * 1024, $"{s}:MaxTileBytes must be between 1 KB and 10 MB.")
             .ValidateOnStart();
         services.AddSingleton<IMapTileSource, CachedMapTileSource>();
+    }
+
+    /// <summary>The server-side trajectory map for the PDF (issue #57), drawn on the cached tiles above.</summary>
+    private static void AddTrajectoryMaps(IServiceCollection services, IConfiguration config)
+    {
+        const string s = TrajectoryMapOptions.SectionName;
+        services.AddOptions<TrajectoryMapOptions>()
+            .Bind(config.GetSection(s))
+            .Validate(o => o.MinZoom is >= 0 and <= 19 && o.MaxZoom is >= 0 and <= 19 && o.MinZoom <= o.MaxZoom,
+                $"{s}:MinZoom and {s}:MaxZoom must be between 0 and 19, MinZoom not above MaxZoom.")
+            .Validate(o => o.MaxTiles is >= 4 and <= 64, $"{s}:MaxTiles must be between 4 and 64.")
+            .Validate(o => o.MaxParallelTileFetches is >= 1 and <= 8, $"{s}:MaxParallelTileFetches must be between 1 and 8.")
+            .Validate(o => o.RenderTimeoutSeconds is >= 1 and <= 120, $"{s}:RenderTimeoutSeconds must be between 1 and 120.")
+            .Validate(o => !string.IsNullOrWhiteSpace(o.Attribution), $"{s}:Attribution is required by the tile licence.")
+            .ValidateOnStart();
+        services.AddSingleton<ITrajectoryMapRenderer, SkiaTrajectoryMapRenderer>();
     }
 
     private static void AddAviationWeather(IServiceCollection services, IConfiguration config)
