@@ -61,6 +61,7 @@ export type { SimulateTrajectoryRequestDto } from './models/SimulateTrajectoryRe
 export type { SunTimesDto } from './models/SunTimesDto';
 export type { TotalLiftDto } from './models/TotalLiftDto';
 export type { TrajectoryDto } from './models/TrajectoryDto';
+export type { TrajectoryLegendEntryDto } from './models/TrajectoryLegendEntryDto';
 export type { TrajectoryPointDto } from './models/TrajectoryPointDto';
 export type { TrajectorySimulationDto } from './models/TrajectorySimulationDto';
 export type { UnblockVerificationEmailRequestDto } from './models/UnblockVerificationEmailRequestDto';

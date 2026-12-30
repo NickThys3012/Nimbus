@@ -5,6 +5,8 @@
 import type { TrajectoryPointDto } from './TrajectoryPointDto';
 export type TrajectoryDto = {
     cruiseAltitudeFt: number | string;
+    color: string;
+    error: string | null;
     peakAltitudeFt: number | string;
     cruiseReached: boolean;
     launchUtc: string;
