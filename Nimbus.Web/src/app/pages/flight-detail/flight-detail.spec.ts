@@ -141,8 +141,8 @@ describe('FlightDetail', () => {
   it('renders uploaded images inline in their own section', async () => {
     const { el } = await setup(sampleDetail({
       images: [
-        { id: 'i1', section: 'Meteo', contentType: 'image/png', url: 'https://files.test/stuve.png', thumbnailUrl: 'https://files.test/stuve.thumb.png', sizeBytes: 1000, order: 0 },
-        { id: 'i2', section: 'Route', contentType: 'image/png', url: 'https://files.test/track.png', thumbnailUrl: 'https://files.test/track.thumb.png', sizeBytes: 1000, order: 0 },
+        { id: 'i1', section: 'Meteo', contentType: 'image/png', url: 'https://files.test/stuve.png', thumbnailUrl: 'https://files.test/stuve.thumb.png', sizeBytes: 1000, order: 0, uploadedAt: null },
+        { id: 'i2', section: 'Route', contentType: 'image/png', url: 'https://files.test/track.png', thumbnailUrl: 'https://files.test/track.thumb.png', sizeBytes: 1000, order: 0, uploadedAt: null },
       ],
     }));
 

@@ -8,8 +8,8 @@ export type FlightImageDto = {
     contentType: string;
     url: string;
     thumbnailUrl: string;
-    sizeBytes: number;
-    order: number;
-    uploadedAt?: string | null;
+    sizeBytes: number | string;
+    order: number | string;
+    uploadedAt: string | null;
 };
 

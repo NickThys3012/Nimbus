@@ -21,6 +21,7 @@ import { PilotsService } from './services/PilotsService';
 import { ProfileService } from './services/ProfileService';
 import { SolarService } from './services/SolarService';
 import { TelemetryService } from './services/TelemetryService';
+import { TrajectoryService } from './services/TrajectoryService';
 import { WeatherService } from './services/WeatherService';
 @NgModule({
     imports: [HttpClientModule],
@@ -56,6 +57,7 @@ import { WeatherService } from './services/WeatherService';
         ProfileService,
         SolarService,
         TelemetryService,
+        TrajectoryService,
         WeatherService,
     ]
 })
