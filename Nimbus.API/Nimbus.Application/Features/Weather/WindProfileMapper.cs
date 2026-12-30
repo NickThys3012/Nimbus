@@ -1,12 +1,24 @@
 using Nimbus.Contracts.DTOs.Features.Weather;
 namespace Nimbus.Application.Features.Weather;
 
-/// <summary>Result of mapping raw provider values: the ordered levels, plus the names of any required values the model did not return.</summary>
-public sealed record WindProfileMapping(IReadOnlyList<WindProfileLevelDto> Levels, IReadOnlyList<string> Missing);
+/// <summary>
+///     Result of mapping raw provider values: the ordered levels; <see cref="Missing" />, what a usable profile needs but the model
+///     did not return (the profile is then incomplete); and <see cref="Unavailable" />, the optional low levels the model does not
+///     offer, simply left out.
+/// </summary>
+public sealed record WindProfileMapping(IReadOnlyList<WindProfileLevelDto> Levels, IReadOnlyList<string> Missing, IReadOnlyList<string> Unavailable);
 
 /// <summary>
-///     Turns Open-Meteo pressure-level and low-altitude values into ordered wind levels (issue #46). A level with any
-///     required value missing is reported in <see cref="WindProfileMapping.Missing" /> and left out: it is never filled with zero.
+///     Turns Open-Meteo pressure-level and low-altitude values into ordered wind levels (issue #46). Nothing is ever filled with zero.
+///     <list type="bullet">
+///         <item>The four pressure levels are required: one that is missing is reported in <see cref="WindProfileMapping.Missing" />.</item>
+///         <item>
+///             The 10-200 m levels are optional, because the models do not all offer the same heights: the ICON models have no 20, 50
+///             or 150 m wind at all, <c>best_match</c> no 20 or 150 m (checked 2026-12-30). Each one the model lacks is left out and listed
+///             in <see cref="WindProfileMapping.Unavailable" />. At least one is required, so something still covers the gap below 950 hPa:
+///             with none, <see cref="BelowPressureLevels" /> is reported missing.
+///         </item>
+///     </list>
 /// </summary>
 public static class WindProfileMapper
 {
@@ -19,6 +31,9 @@ public static class WindProfileMapper
         "meteofrance_seamless", "meteofrance_arome_france", "meteofrance_arpege_europe", "meteofrance_arpege_world",
         "cma_grapes_global", "ukmo_uk_deterministic_2km", "best_match"
     ];
+
+    /// <summary>What <see cref="WindProfileMapping.Missing" /> says when the model returns no low level at all.</summary>
+    public const string BelowPressureLevels = "10-200 m";
 
     /// <summary>Metres above ground.</summary>
     public static readonly IReadOnlyList<int> LowLevelsAglM = [10, 20, 50, 100, 150, 200];
@@ -53,6 +68,7 @@ public static class WindProfileMapper
 
         var levels = new List<WindProfileLevelDto>();
         var missing = new List<string>();
+        var unavailable = new List<string>();
         var t2m = Get("temperature_2m");
 
         foreach (var h in LowLevelsAglM)
@@ -61,7 +77,7 @@ public static class WindProfileMapper
             var dir = Get($"wind_direction_{h}m");
             if (speed is null || dir is null || t2m is null)
             {
-                missing.Add($"{h} m");
+                unavailable.Add($"{h} m");
                 continue;
             }
 
@@ -69,6 +85,9 @@ public static class WindProfileMapper
             var temp = t2m.Value - 0.0065 * (h - 2);
             levels.Add(Build(h, dir.Value, speed.Value, temp, "agl"));
         }
+
+        if (unavailable.Count == LowLevelsAglM.Count)
+            missing.Add(BelowPressureLevels);
 
         foreach (var p in PressureLevelsHpa)
         {
@@ -85,7 +104,7 @@ public static class WindProfileMapper
             levels.Add(Build(alt, dir.Value, speed.Value, temp.Value, source));
         }
 
-        return new WindProfileMapping([.. levels.OrderBy(l => l.AltitudeM)], missing);
+        return new WindProfileMapping([.. levels.OrderBy(l => l.AltitudeM)], missing, unavailable);
     }
 
     private static WindProfileLevelDto Build(int altitudeM, double dir, double speedKt, double tempC, string source)

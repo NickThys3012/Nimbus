@@ -53,6 +53,7 @@ public class WindProfileMapperTests
         var m = WindProfileMapper.Map(Full());
 
         Assert.That(m.Missing, Is.Empty);
+        Assert.That(m.Unavailable, Is.Empty);
         Assert.That(m.Levels.Select(l => l.AltitudeM), Is.EqualTo(new[] { 10, 20, 50, 100, 150, 200, 540, 765, 990, 1460 }));
         Assert.That(m.Levels.Take(6).Select(l => l.AltitudeSource), Is.All.EqualTo("agl"));
         Assert.That(m.Levels.Skip(6).Select(l => l.AltitudeSource), Is.All.EqualTo("geopotential"));
@@ -68,7 +69,7 @@ public class WindProfileMapperTests
     }
 
     [Test]
-    public void ALevelMissingFromTheModel_IsReported_NeverZeroFilled()
+    public void AMissingPressureLevel_IsReportedMissing_AndAMissingLowLevel_OnlyUnavailable_NeitherZeroFilled()
     {
         var v = Full();
         v["wind_speed_950hPa"] = null;
@@ -77,9 +78,48 @@ public class WindProfileMapperTests
 
         var m = WindProfileMapper.Map(v);
 
-        Assert.That(m.Missing, Is.EquivalentTo(new[] { "950 hPa", "200 m" }));
+        Assert.That(m.Missing, Is.EqualTo(new[] { "950 hPa" }));
+        Assert.That(m.Unavailable, Is.EqualTo(new[] { "200 m" }));
         Assert.That(m.Levels.Count, Is.EqualTo(8));
         Assert.That(m.Levels.All(l => l.SpeedKt > 0), Is.True);
+    }
+
+    // What the ICON models (icon_seamless, icon_d2, icon_eu, icon_global) actually return: no 20, 50 or 150 m wind, ever.
+    [Test]
+    public void AModelWithoutSomeLowLevels_StillGivesACompleteProfile_WithTheLevelsItHas()
+    {
+        var v = Full();
+        foreach (var h in new[] { 20, 50, 150 }) { v[$"wind_speed_{h}m"] = null; v[$"wind_direction_{h}m"] = null; }
+
+        var m = WindProfileMapper.Map(v);
+
+        Assert.That(m.Missing, Is.Empty);
+        Assert.That(m.Unavailable, Is.EqualTo(new[] { "20 m", "50 m", "150 m" }));
+        Assert.That(m.Levels.Select(l => l.AltitudeM), Is.EqualTo(new[] { 10, 100, 200, 540, 765, 990, 1460 }));
+    }
+
+    [Test]
+    public void NoLowLevelAtAll_IsMissing_BecauseNothingWouldCoverTheGapBelow950Hpa()
+    {
+        var v = Full();
+        foreach (var h in WindProfileMapper.LowLevelsAglM) v[$"wind_speed_{h}m"] = null;
+
+        var m = WindProfileMapper.Map(v);
+
+        Assert.That(m.Missing, Is.EqualTo(new[] { WindProfileMapper.BelowPressureLevels }));
+        Assert.That(m.Levels.Select(l => l.AltitudeM), Is.EqualTo(new[] { 540, 765, 990, 1460 }));
+    }
+
+    [Test]
+    public void WithoutThe2MetreTemperature_NoLowLevelCanBeBuilt_SoTheyAreMissing()
+    {
+        var v = Full();
+        v["temperature_2m"] = null;
+
+        var m = WindProfileMapper.Map(v);
+
+        Assert.That(m.Missing, Is.EqualTo(new[] { WindProfileMapper.BelowPressureLevels }));
+        Assert.That(m.Unavailable, Has.Count.EqualTo(6));
     }
 
     [Test]

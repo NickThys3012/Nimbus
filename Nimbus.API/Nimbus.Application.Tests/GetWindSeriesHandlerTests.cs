@@ -137,6 +137,19 @@ public class GetWindSeriesHandlerTests
         Assert.That(dto.Snapshots.SelectMany(s => s.Levels).All(l => l.SpeedKt > 0), Is.True);
     }
 
+    // The regression behind every empty simulation on the default model: icon_seamless never returns 20, 50 or 150 m.
+    [Test]
+    public async Task HoursWithoutSomeLowLevels_AreStillSnapshots_NotGaps()
+    {
+        var client = new FakeClient((f, t) => Hours(f, t, _ => Full("wind_speed_20m", "wind_speed_50m", "wind_speed_150m")));
+
+        var dto = await Handler(client).Handle(new GetWindSeriesQuery(51, 4, Now, Now.AddHours(3)), default);
+
+        Assert.That(dto.GapHoursUtc, Is.Empty);
+        Assert.That(dto.Snapshots, Has.Count.EqualTo(4));
+        Assert.That(dto.Snapshots.All(s => s.Levels.Count == 7), Is.True);
+    }
+
     [Test]
     public async Task ARepeatedRequest_IsServedFromTheCache_ButAnotherModelOrWindowIsNot()
     {
