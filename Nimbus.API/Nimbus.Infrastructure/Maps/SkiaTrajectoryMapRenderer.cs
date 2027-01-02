@@ -33,6 +33,15 @@ public sealed class SkiaTrajectoryMapRenderer : ITrajectoryMapRenderer
         _logger = logger;
     }
 
+    /// <summary>
+    ///     Raise <see cref="DrawingVersion" /> whenever the drawing changes (colours, markers, legend, layout rules), so cached maps
+    ///     drawn the old way are no longer served (issue #58).
+    /// </summary>
+    public const int DrawingVersion = 1;
+
+    public string CacheFingerprint => string.Create(CultureInfo.InvariantCulture,
+        $"skia-v{DrawingVersion};z{_options.MinZoom}-{_options.MaxZoom};t{_options.MaxTiles};{_options.Attribution}");
+
     public async Task<RenderedMap> RenderAsync(IReadOnlyList<MapTrack> tracks, CancellationToken ct = default)
     {
         var drawn = tracks.Where(t => t.Points.Count > 0).ToList();

@@ -13,6 +13,13 @@ public sealed record RenderedMap(byte[] Png, int Width, int Height);
 public interface ITrajectoryMapRenderer
 {
     /// <summary>
+    ///     Everything besides the tracks that changes the picture: the drawing version and the settings that shape the image (zoom
+    ///     range, tile cap, attribution). Part of the map cache key (issue #58), so a new renderer or new settings never serve an
+    ///     image drawn the old way.
+    /// </summary>
+    string CacheFingerprint { get; }
+
+    /// <summary>
     ///     The map as a PNG. Throws when it cannot be drawn: no tracks, an area too large for the tile cap, no base tiles at all,
     ///     or the render taking too long. Callers that must not fail (the PDF export) catch that and go on without a map.
     /// </summary>

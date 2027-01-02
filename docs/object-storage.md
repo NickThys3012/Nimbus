@@ -51,7 +51,9 @@ against the database, with no separate index to maintain.
 
 `map-cache` is not owner/flight scoped — it holds shared, content-addressable tiles reused across
 flights — so it uses `ObjectKey.ForSharedAsset` with a caller-supplied relative path (e.g. a
-`{z}/{x}/{y}` tile path) instead.
+`{z}/{x}/{y}` tile path) instead. Cached images drawn from one user's data (the rendered trajectory maps of issue #58) stay per
+owner, under `{ownerId}/{fileName}` (`ObjectKey.ForOwnerCacheEntry`). A lifecycle rule expires `map-cache` objects after
+`MAP_CACHE_EXPIRY_DAYS` days (default 30); see `docs/trajectory-map.md`.
 
 ## Access model
 

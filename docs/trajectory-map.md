@@ -9,21 +9,41 @@ The PDF dossier (issue #62) shows the trajectory map. It is drawn on the server 
 - `RenderForFlightAsync(ownerId, flightId)` reads the simulation stored on the flight (`TrajectoryJson`).
 - `RenderAsync(ownerId, flightId, simulation)` renders a simulation the caller already has.
 
-Both write the PNG to the owner's `flight-exports` bucket under `{ownerId}/{flightId}/trajectory-map.png`, replacing the previous
-one, and return its bucket, key, size and dimensions. The PDF streams the image from there.
+Both return the image's bucket, key, size and dimensions; the PDF streams it from there. When storage could not be used the
+image comes back in memory instead (`IsStored` false, the PNG in `Png`).
 
 Both return **null instead of failing**. That happens when:
 - the flight is not this owner's;
 - it has no simulation, or the stored simulation cannot be read;
 - no track is drawable;
-- rendering fails (an area too large, no tiles, a timeout) or storing fails.
+- rendering fails (an area too large, no tiles, a timeout).
 
 So a dossier export goes on without a map. Only the caller's own cancellation throws.
 
 `TrajectoryJson` holds the `TrajectorySimulationDto` of the last simulation in the API's camelCase JSON. Read and write it only
 through `TrajectoryJsonFormat` (the simulation autosave, issue #59, writes it).
 
-Reusing an image across identical simulations, in the `map-cache` bucket, is issue #58.
+## Cache (issue #58)
+
+Rendered maps are cached in the `map-cache` bucket under `{ownerId}/trajectory-map-{sha256}.png` (`TrajectoryMapCacheKey`). The
+hash covers:
+- the renderer's `CacheFingerprint`: `SkiaTrajectoryMapRenderer.DrawingVersion` and the settings that shape the picture (zoom range,
+  tile cap, attribution). **Raise `DrawingVersion` whenever the drawing changes**, so maps drawn the old way are no longer served;
+- the simulation's `GeneratedAtUtc`, so a re-run simulation always gets a new key;
+- every drawn track: altitude, colour and points.
+
+The flow:
+- **Hit:** only the PNG header is read, for the size. Nothing is rendered.
+- **Miss**, or an unreadable cached object: render, store, return the stored image.
+- **Cache unreachable:** render and return the image in memory. No write is attempted.
+- **Write fails:** return the rendered image in memory.
+
+Entries are per owner, so one owner's map is never served to another. `minio-init.sh` sets a lifecycle on `map-cache` that
+expires objects after `MAP_CACHE_EXPIRY_DAYS` days (default 30), then removes the hidden versions and delete markers left behind
+in the versioned bucket.
+
+Every look-up increments `trajectory_map_cache_lookups_total{outcome="hit|miss|unavailable"}`. Hit rate:
+`sum(rate(trajectory_map_cache_lookups_total{outcome="hit"}[1h])) / sum(rate(trajectory_map_cache_lookups_total[1h]))`.
 
 ## Layout (`StaticMapLayout`)
 

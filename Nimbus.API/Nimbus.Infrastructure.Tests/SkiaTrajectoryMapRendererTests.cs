@@ -217,4 +217,25 @@ public class SkiaTrajectoryMapRendererTests
 
         Assert.CatchAsync<OperationCanceledException>(() => Renderer(tiles, new TrajectoryMapOptions { RenderTimeoutSeconds = 1 }).RenderAsync([Green]));
     }
+
+    // ---- Cache fingerprint (issue #58) ----
+
+    [Test]
+    public void TheCacheFingerprint_IsStable_AndChangesWithEverySettingThatShapesTheImage()
+    {
+        var tiles = new Tiles();
+        var baseline = Renderer(tiles).CacheFingerprint;
+
+        Assert.That(Renderer(tiles).CacheFingerprint, Is.EqualTo(baseline));
+        Assert.That(baseline, Does.StartWith($"skia-v{SkiaTrajectoryMapRenderer.DrawingVersion};"));
+        Assert.That(new[]
+        {
+            Renderer(tiles, new TrajectoryMapOptions { MinZoom = 6 }).CacheFingerprint,
+            Renderer(tiles, new TrajectoryMapOptions { MaxZoom = 13 }).CacheFingerprint,
+            Renderer(tiles, new TrajectoryMapOptions { MaxTiles = 30 }).CacheFingerprint,
+            Renderer(tiles, new TrajectoryMapOptions { Attribution = "© someone else" }).CacheFingerprint
+        }, Has.None.EqualTo(baseline).And.Unique);
+        // How long a render may take or how many tiles are fetched at once does not change the picture.
+        Assert.That(Renderer(tiles, new TrajectoryMapOptions { RenderTimeoutSeconds = 5, MaxParallelTileFetches = 2 }).CacheFingerprint, Is.EqualTo(baseline));
+    }
 }
