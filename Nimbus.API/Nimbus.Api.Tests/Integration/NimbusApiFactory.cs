@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Nimbus.Application.Abstraction;
 using Nimbus.Application.Common.Interfaces;
+using Nimbus.Domain.Interfaces;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Nimbus.Infrastructure.Persistence;
@@ -97,6 +98,9 @@ public sealed class NimbusApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IEmailQueue>();
             services.AddSingleton<RecordingEmailQueue>();
             services.AddSingleton<IEmailQueue>(sp => sp.GetRequiredService<RecordingEmailQueue>());
+            // No MinIO in the test host: without this, storage-backed endpoints fail Storage:* validation with a 500.
+            services.RemoveAll<IObjectStorageService>();
+            services.AddSingleton<IObjectStorageService, InMemoryObjectStorage>();
             services.AddControllers().AddApplicationPart(typeof(NimbusApiFactory).Assembly);
             // TestServer has no socket peer: pretend every request comes from a loopback proxy,
             // as it does behind Caddy, so ForwardedHeaders can be exercised.

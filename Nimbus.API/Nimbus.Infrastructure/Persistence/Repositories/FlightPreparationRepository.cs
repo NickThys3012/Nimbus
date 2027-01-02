@@ -225,6 +225,8 @@ public class FlightPreparationRepository : IFlightPreparationRepository
     {
         var (id, owner, created, deleted) = (target.Id, target.OwnerId, target.CreatedDate, target.IsDeleted);
         var (kmlKey, kmlType, trajectory) = (target.KmlTrackObjectKey, target.KmlTrackContentType, target.TrajectoryJson);
+        // Taken once on create (issue #60, snapshot not join); a dossier save never re-snapshots it.
+        var equipmentWeight = target.OfpEquipmentWeightPerPassengerKg;
 
         _db.Entry(target).CurrentValues.SetValues(source);
 
@@ -235,6 +237,7 @@ public class FlightPreparationRepository : IFlightPreparationRepository
         target.KmlTrackObjectKey = kmlKey;
         target.KmlTrackContentType = kmlType;
         target.TrajectoryJson = trajectory;
+        target.OfpEquipmentWeightPerPassengerKg = equipmentWeight;
     }
 
     private void DetachFromTracker(IEnumerable<object> entities)

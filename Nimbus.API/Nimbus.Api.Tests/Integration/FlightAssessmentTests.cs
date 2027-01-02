@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Nimbus.Contracts.DTOs.Features.Auth;
 using Nimbus.Contracts.DTOs.Features.FlightAssessment;
 using Nimbus.Contracts.DTOs.Features.GoNoGoThresholds;
+using Nimbus.Contracts.DTOs.Features.OfpSettings;
 namespace Nimbus.Api.Tests.Integration;
 
 /// <summary>Issue #39: the assessment endpoint requires sign-in, validates input and uses only the caller's thresholds.</summary>
@@ -47,7 +48,7 @@ public class FlightAssessmentTests
         var c = await SignedInAsync();
         var res = await c.PostAsJsonAsync(Url, Flight);
         res.EnsureSuccessStatusCode();
-        Assert.That(await res.Content.ReadFromJsonAsync<FlightAssessmentDto>(), Is.EqualTo(new FlightAssessmentDto(410m, 130m, 90m, true, "yellow")));
+        Assert.That(await res.Content.ReadFromJsonAsync<FlightAssessmentDto>(), Is.EqualTo(new FlightAssessmentDto(410m, 130m, 90m, true, "yellow", 14m, 424m)));
     }
 
     [Test]
@@ -55,6 +56,23 @@ public class FlightAssessmentTests
     {
         var c = await SignedInAsync();
         Assert.That((await c.PostAsJsonAsync(Url, Flight with { PilotWeightKg = -5m })).StatusCode, Is.EqualTo(HttpStatusCode.UnprocessableEntity));
+    }
+
+    [Test]
+    public async Task OfpTotal_UsesOnlyTheCallersOwnEquipmentWeight_OrTheSnapshotSent()
+    {
+        var a = await SignedInAsync();
+        var b = await SignedInAsync();
+        (await b.PutAsJsonAsync("/api/ofp-settings", new OfpSettingsRequestDto(10m))).EnsureSuccessStatusCode();
+
+        var forA = await (await a.PostAsJsonAsync(Url, Flight)).Content.ReadFromJsonAsync<FlightAssessmentDto>();
+        var forB = await (await b.PostAsJsonAsync(Url, Flight)).Content.ReadFromJsonAsync<FlightAssessmentDto>();
+        var snapshot = await (await b.PostAsJsonAsync(Url, Flight with { EquipmentWeightPerPassengerKg = 5m })).Content.ReadFromJsonAsync<FlightAssessmentDto>();
+
+        Assert.That(forA!.OfpTotalWeightKg, Is.EqualTo(424m), "user A has no setting: the 7 kg default, never B's 10 kg");
+        Assert.That(forB!.OfpTotalWeightKg, Is.EqualTo(430m));
+        Assert.That(snapshot!.OfpTotalWeightKg, Is.EqualTo(420m), "a saved flight's snapshot wins over the current setting");
+        Assert.That(forB.TotalWeightKg, Is.EqualTo(410m), "the basic total never includes equipment");
     }
 
     [Test]

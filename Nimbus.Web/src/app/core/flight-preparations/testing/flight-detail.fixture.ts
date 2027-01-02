@@ -6,7 +6,7 @@ export function sampleDetail(over: Partial<FlightDetailDto> = {}, details: Parti
     id: 'f1', status: 'Planned', flownAt: null, viewerRole: 'Owner',
     permissions: { canEdit: true, canDelete: true, canShare: true, canMarkFlown: true, canExport: true },
     ownerName: null, balloonRegistration: 'OO-ABC', balloonType: 'Cameron Z-90', pilotName: 'Alice', launchLocationName: 'Weelde', launchLocationIcaoCode: 'EBWE',
-    assessment: { totalWeightKg: 350, passengersWeightKg: 130, marginKg: 150, liftSufficient: true, goNoGoVerdict: 'green' },
+    assessment: { totalWeightKg: 350, passengersWeightKg: 130, marginKg: 150, liftSufficient: true, goNoGoVerdict: 'green', ofpEquipmentWeightKg: 0, ofpTotalWeightKg: 0 },
     images: [],
     details: {
       title: 'Weelde · 2026-08-08', balloonId: 'b', pilotId: 'p', launchLocationId: 'l', flightDate: '2026-08-08', flightTime: '18:45:00',

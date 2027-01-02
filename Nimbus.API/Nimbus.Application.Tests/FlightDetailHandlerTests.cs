@@ -17,7 +17,7 @@ namespace Nimbus.Application.Tests;
 public class FlightDetailHandlerTests
 {
     private static readonly FlightAssessmentInput Input = new(100, 50, 20, 30, 80, [70m], 500, 5, 10, 0);
-    private static readonly FlightAssessmentDto Assessed = new(350m, 70m, 150m, true, "green");
+    private static readonly FlightAssessmentDto Assessed = new(350m, 70m, 150m, true, "green", 7m, 357m);
 
     private static FlightPreparation Flight(Guid owner, params FlightPreparationImage[] images) => new()
     {

@@ -89,7 +89,7 @@ describe('FlightDetail', () => {
   });
 
   it('marks a flown flight and a no-go verdict', async () => {
-    const { q } = await setup(sampleDetail({ status: 'Flown', assessment: { totalWeightKg: 1, passengersWeightKg: 0, marginKg: -5, liftSufficient: false, goNoGoVerdict: 'red' } }));
+    const { q } = await setup(sampleDetail({ status: 'Flown', assessment: { totalWeightKg: 1, passengersWeightKg: 0, marginKg: -5, liftSufficient: false, goNoGoVerdict: 'red', ofpEquipmentWeightKg: 0, ofpTotalWeightKg: 0 } }));
 
     expect(q('flown-badge')).not.toBeNull();
     expect(q('verdict-badge')?.textContent).toBe('NO-GO');

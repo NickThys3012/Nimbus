@@ -39,6 +39,8 @@ public sealed class UpdateFlightPreparationCommandHandler : IRequestHandler<Upda
         // columns the form does not own (outcome, simulation settings, status) must travel along unchanged.
         var flight = await _flights.GetByIdAsync(owner, request.Id, ct)
                      ?? throw new NotFoundException(nameof(FlightPreparation), request.Id);
+        // Never re-reads the balloon, profile or OFP settings (issue #60, snapshot not join): the stored snapshot stays
+        // unless the form itself sends new weights, which it only does after the pilot confirmed replacing them.
         request.Flight.ApplyTo(flight);
         flight.PaxBriefingText = _sanitizer.Sanitize(flight.PaxBriefingText);
 

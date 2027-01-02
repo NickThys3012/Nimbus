@@ -46,6 +46,8 @@ export class LoadCalculationSection {
 
   /** Meteo values for the Go/No-Go verdict (section 02). */
   weather = input<WeatherContext>({ windSpeedKt: null, visibilityKm: null, capeJPerKg: null });
+  /** A saved flight's OFP equipment-weight snapshot (issue #60); null for an unsaved flight (the server uses the current setting). */
+  equipmentWeightPerPassengerKg = input<number | null>(null);
 
   private readonly liftApi = inject(LiftCalculationService);
   protected readonly calculatingLift = signal(false);
@@ -71,7 +73,7 @@ export class LoadCalculationSection {
   /** The raw values sent to the server; this component never computes weight, lift sufficiency or the verdict itself. */
   private readonly assessmentRequest = computed<FlightAssessmentRequestDto>(() => {
     this.values();
-    return buildAssessmentRequest(this.group().getRawValue(), this.pilotWeightKg(), this.weather());
+    return buildAssessmentRequest(this.group().getRawValue(), this.pilotWeightKg(), this.weather(), this.equipmentWeightPerPassengerKg());
   });
 
   /** The single server-side assessment (total weight, lift sufficiency, Go/No-Go verdict); `null` until it arrives or when it fails. */

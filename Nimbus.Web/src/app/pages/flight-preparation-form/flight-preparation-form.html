@@ -107,7 +107,7 @@
             <Nimbus-checklists-section [group]="form().controls.checklists" />
           }
           @case ('LoadCalculation') {
-            <Nimbus-load-calculation-section [group]="form().controls.loadCalculation" [pilotId]="pilotId()" [liftContext]="liftContext()" [weather]="weatherContext()" />
+            <Nimbus-load-calculation-section [group]="form().controls.loadCalculation" [pilotId]="pilotId()" [liftContext]="liftContext()" [weather]="weatherContext()" [equipmentWeightPerPassengerKg]="equipmentWeightSnapshot()" />
           }
           @case ('Route') {
             <Nimbus-route-section [group]="form().controls.route" />
@@ -116,7 +116,7 @@
             <Nimbus-bulletin-section [group]="form().controls.bulletin" />
           }
           @case ('Ofp') {
-            <Nimbus-ofp-section [group]="form().controls.ofp" />
+            <Nimbus-ofp-section [group]="form().controls.ofp" [profileHint]="ofpProfileHint()" />
           }
           @case ('PaxBriefing') {
             <Nimbus-pax-briefing-section [group]="form().controls.paxBriefing" />
@@ -171,3 +171,44 @@
   </div>
 </Nimbus-modal>
 
+
+<!-- Issue #60: a saved flight keeps its balloon-weight snapshot unless the pilot confirms replacing it. -->
+<Nimbus-modal
+  [alert]="true"
+  [isOpen]="pendingBalloonSnapshot() !== null"
+  (closed)="keepBalloonWeights()"
+  data-testid="replace-weights-dialog"
+  description=""
+  title="Replace the weights?"
+  width="confirm"
+>
+  <div modal-icon class="glyph warn"><i class="ti ti-scale" aria-hidden="true"></i></div>
+  <div modal-body>
+    @if (pendingBalloonSnapshot(); as pending) {
+      <p class="leave-copy" data-testid="replace-weights-copy">
+        This flight was saved with its own copy of the balloon weights. Replace them with the current weights of
+        <strong>{{ pending.registration }}</strong>?
+      </p>
+      <table class="weights-diff" data-testid="replace-weights-table">
+        <thead>
+          <tr><th scope="col"></th><th scope="col">SAVED</th><th scope="col">{{ pending.registration }}</th></tr>
+        </thead>
+        <tbody>
+          @for (row of pending.rows; track row.label) {
+            <tr [class.changed]="row.current !== row.next">
+              <th scope="row">{{ row.label }}</th>
+              <td>{{ row.current }} kg</td>
+              <td>{{ row.next }} kg</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </div>
+  <div modal-actions class="leave-actions">
+    <Nimbus-button (click)="replaceBalloonWeights()" data-testid="replace-weights" id="replace-weights" type="button">Replace weights</Nimbus-button>
+    <Nimbus-button (click)="keepBalloonWeights()" data-autofocus data-testid="keep-weights" id="keep-weights" variant="ghost" type="button">
+      Keep saved weights
+    </Nimbus-button>
+  </div>
+</Nimbus-modal>

@@ -85,7 +85,7 @@ public static class FlightPreparationMappers
     }
 
     public static FlightPreparationDto MapToDto(this FlightPreparation f) =>
-        new(f.Id, f.Status.ToString(), f.UpdatedDate, f.MapToRequestDto());
+        new(f.Id, f.Status.ToString(), f.UpdatedDate, f.MapToRequestDto(), f.OfpEquipmentWeightPerPassengerKg);
 
     public static FlightPreparationRequestDto MapToRequestDto(this FlightPreparation f) => new()
     {

@@ -8,5 +8,7 @@ export type FlightAssessmentDto = {
     marginKg: number | string;
     liftSufficient: boolean | null;
     goNoGoVerdict: string;
+    ofpEquipmentWeightKg: number | string;
+    ofpTotalWeightKg: number | string;
 };
 

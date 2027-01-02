@@ -90,8 +90,13 @@ public record WindLevelDto(int AltitudeM, int DirectionDeg, decimal SpeedKt, dec
 
 public record PassengerDto(string Name, decimal WeightKg, bool NeedsAssistance, bool IsChild, bool NeedsTransport);
 
-/// <summary>A stored dossier: its identity and status plus the form-owned fields.</summary>
-public record FlightPreparationDto(Guid Id, string Status, DateTime? UpdatedDate, FlightPreparationRequestDto Details);
+/// <summary>
+///     A stored dossier: its identity and status plus the form-owned fields. <c>OfpEquipmentWeightPerPassengerKg</c> is the
+///     OFP setting snapshotted when the flight was created (issue #60); it is server-owned, so it is not part of
+///     <see cref="FlightPreparationRequestDto" />.
+/// </summary>
+public record FlightPreparationDto(
+    Guid Id, string Status, DateTime? UpdatedDate, FlightPreparationRequestDto Details, decimal OfpEquipmentWeightPerPassengerKg);
 
 /// <summary>What the signed-in viewer may do with a flight. Computed by the API; the UI only reflects it.</summary>
 public record FlightPermissionsDto(bool CanEdit, bool CanDelete, bool CanShare, bool CanMarkFlown, bool CanExport);

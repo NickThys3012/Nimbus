@@ -8,8 +8,10 @@ Not soft-deleted: resetting removes the row. The default (7 kg) is built in (`Of
 
 ## Where the value is used
 Only in the OFP total-weight formula (`OfpWeightCalculator`): total = basic weight + passengers x equipment weight.
-The basic weight check never uses it. The value is a parameter, so a flight snapshots the value in effect when it is
-prepared; changing the setting later never re-computes already-flown flights (their recorded OFP figures stay).
+The basic weight check never uses it. A flight snapshots the value in effect when it is created
+(`FlightPreparation.OfpEquipmentWeightPerPassengerKg`, issue #60); changing the setting later never re-computes existing
+flights. The assessment returns it as `OfpEquipmentWeightKg` / `OfpTotalWeightKg`; an unsaved flight's live assessment uses
+the caller's current setting, a saved flight's uses its snapshot (see docs/architecture.md, "Snapshot, not join").
 The UI says so ("Applies to flights you prepare from now on").
 
 ## API (`api/ofp-settings`, `[Authorize]`, no id in any route)

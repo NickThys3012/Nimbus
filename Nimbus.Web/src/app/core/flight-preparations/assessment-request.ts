@@ -10,12 +10,14 @@ export interface WeatherContext {
 
 /**
  * The raw values sent to the server's single assessment (issue #50). The client never computes weight, lift sufficiency or the
- * verdict itself, so the screen, the print view and the export cannot diverge.
+ * verdict itself, so the screen, the print view and the export cannot diverge. `equipmentWeightPerPassengerKg` is a saved
+ * flight's OFP snapshot (issue #60); null for an unsaved flight, and the server then uses the pilot's current OFP setting.
  */
 export function buildAssessmentRequest(
   load: ReturnType<LoadCalculationFormGroup['getRawValue']>,
   pilotWeightKg: number,
   weather: WeatherContext,
+  equipmentWeightPerPassengerKg: number | null = null,
 ): FlightAssessmentRequestDto {
   return {
     envelopeWeightKg: Number(load.envelopeWeightKg) || 0,
@@ -28,5 +30,6 @@ export function buildAssessmentRequest(
     windSpeedKt: weather.windSpeedKt,
     visibilityKm: weather.visibilityKm,
     capeJPerKg: weather.capeJPerKg,
+    equipmentWeightPerPassengerKg,
   };
 }

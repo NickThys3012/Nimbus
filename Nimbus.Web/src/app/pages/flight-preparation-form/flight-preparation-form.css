@@ -73,6 +73,11 @@
   padding: 6px; cursor: pointer; font-family: var(--sans);
 }
 .discard-leave:hover { text-decoration: underline; }
+.weights-diff { width: 100%; border-collapse: collapse; font: 12px var(--mono); color: var(--dim); margin-bottom: 4px; }
+.weights-diff th, .weights-diff td { text-align: right; padding: 4px 0; font-weight: 400; }
+.weights-diff th[scope="row"] { text-align: left; font-family: var(--sans); }
+.weights-diff thead th { font-size: 10.5px; color: var(--fnt); }
+.weights-diff tr.changed td:last-child { color: var(--tx); font-weight: 600; }
 
 @media (max-width: 600px) {
   .status-cell { padding: 8px 10px; }

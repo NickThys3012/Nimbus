@@ -189,6 +189,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
 
             e.Property(f => f.OfpOperatorName).HasMaxLength(200);
             e.Property(f => f.OfpPicWeightKg).HasPrecision(5, 2);
+            // No HasDefaultValue: 0 kg is a valid setting and must not be swapped for a database default on insert.
+            e.Property(f => f.OfpEquipmentWeightPerPassengerKg).HasPrecision(5, 2);
             e.Property(f => f.OfpLandingLocation).HasMaxLength(200);
 
             e.Property(f => f.PaxBriefingVersion).HasMaxLength(50);

@@ -13,5 +13,6 @@ export type FlightAssessmentRequestDto = {
     windSpeedKt: number | string | null;
     visibilityKm: number | string | null;
     capeJPerKg: number | string | null;
+    equipmentWeightPerPassengerKg?: number | string | null;
 };
 

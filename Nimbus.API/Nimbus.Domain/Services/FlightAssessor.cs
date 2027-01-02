@@ -4,7 +4,8 @@ namespace Nimbus.Domain.Services;
 
 /// <summary>
 ///     Everything the assessment needs, as plain values: lets the unsaved edit form and persisted flights
-///     (list, detail, PDF) go through exactly the same calculation.
+///     (list, detail, PDF) go through exactly the same calculation. <see cref="EquipmentWeightPerPassengerKg" /> only
+///     feeds the OFP total (issue #60), never the basic total weight or the lift margin.
 /// </summary>
 public sealed record FlightAssessmentInput(
     decimal EnvelopeWeightKg,
@@ -16,7 +17,8 @@ public sealed record FlightAssessmentInput(
     decimal TotalLiftKg,
     decimal? WindSpeedKt,
     decimal? VisibilityKm,
-    decimal? CapeJPerKg)
+    decimal? CapeJPerKg,
+    decimal EquipmentWeightPerPassengerKg = 0)
 {
     /// <summary>
     ///     Maps a persisted flight. Basket, burner and cylinder weights come from the flight's own snapshot; the
@@ -30,7 +32,8 @@ public sealed record FlightAssessmentInput(
             flight.EnvelopeWeightKg ?? 0, flight.BasketWeightKg ?? basketWeightKg, flight.BurnerWeightKg ?? burnerWeightKg,
             flight.CylindersWeightKg ?? cylindersWeightKg, pilotWeightKg,
             flight.Passengers.OrderBy(p => p.Order).Select(p => p.WeightKg).ToList(),
-            flight.TotalLiftKg ?? 0, flight.WindSpeedKt, flight.VisibilityKm, flight.CapeJPerKg);
+            flight.TotalLiftKg ?? 0, flight.WindSpeedKt, flight.VisibilityKm, flight.CapeJPerKg,
+            flight.OfpEquipmentWeightPerPassengerKg);
     }
 }
 

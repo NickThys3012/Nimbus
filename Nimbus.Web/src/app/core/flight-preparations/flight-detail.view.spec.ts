@@ -40,10 +40,10 @@ describe('buildDetailHeader', () => {
   });
 
   it('shows an overloaded margin as bad, and dashes when no lift was entered', () => {
-    const over = buildDetailHeader(sampleDetail({ assessment: { totalWeightKg: 600, passengersWeightKg: 0, marginKg: -100, liftSufficient: false, goNoGoVerdict: 'red' } }));
+    const over = buildDetailHeader(sampleDetail({ assessment: { totalWeightKg: 600, passengersWeightKg: 0, marginKg: -100, liftSufficient: false, goNoGoVerdict: 'red', ofpEquipmentWeightKg: 0, ofpTotalWeightKg: 0 } }));
     expect(over.strip.find((c) => c.testId === 'strip-margin')).toMatchObject({ value: '−100', tone: 'bad' });
 
-    const none = buildDetailHeader(sampleDetail({ assessment: { totalWeightKg: 0, passengersWeightKg: 0, marginKg: 0, liftSufficient: null, goNoGoVerdict: 'unknown' } }, { totalLiftKg: 0 }));
+    const none = buildDetailHeader(sampleDetail({ assessment: { totalWeightKg: 0, passengersWeightKg: 0, marginKg: 0, liftSufficient: null, goNoGoVerdict: 'unknown', ofpEquipmentWeightKg: 0, ofpTotalWeightKg: 0 } }, { totalLiftKg: 0 }));
     expect(none.strip.find((c) => c.testId === 'strip-margin')).toMatchObject({ value: NONE, tone: undefined });
     expect(none.strip.find((c) => c.testId === 'strip-lift')?.value).toBe(NONE);
   });
@@ -110,8 +110,8 @@ describe('buildDetailGroups', () => {
 
   it('says overloaded in amber, and that lift was not entered in quiet text', () => {
     const margin = (assessment: FlightDetailDto['assessment']) => groupOf(sampleDetail({ assessment }), 'LoadCalculation').afterRows[0];
-    expect(margin({ totalWeightKg: 600, passengersWeightKg: 0, marginKg: -100, liftSufficient: false, goNoGoVerdict: 'red' })).toMatchObject({ value: '−100 kg — overloaded', tone: 'warn' });
-    expect(margin({ totalWeightKg: 0, passengersWeightKg: 0, marginKg: 0, liftSufficient: null, goNoGoVerdict: 'unknown' })).toMatchObject({ value: 'total lift not entered', tone: 'dim' });
+    expect(margin({ totalWeightKg: 600, passengersWeightKg: 0, marginKg: -100, liftSufficient: false, goNoGoVerdict: 'red', ofpEquipmentWeightKg: 0, ofpTotalWeightKg: 0 })).toMatchObject({ value: '−100 kg — overloaded', tone: 'warn' });
+    expect(margin({ totalWeightKg: 0, passengersWeightKg: 0, marginKg: 0, liftSufficient: null, goNoGoVerdict: 'unknown', ofpEquipmentWeightKg: 0, ofpTotalWeightKg: 0 })).toMatchObject({ value: 'total lift not entered', tone: 'dim' });
   });
 
   it('keeps the balloon weight snapshot visible', () => {

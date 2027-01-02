@@ -150,7 +150,7 @@ behaves like a missing one (`null`/`false`).
   strategy for both collections. `Images` and `Shares` have their own lifecycles (object-storage
   upload #51, sharing #65/#66) and are **never** touched by a dossier save.
 - **Columns the dossier save does not write.** `OwnerId`, `CreatedDate`, `IsDeleted`, the KML
-  reference and `TrajectoryJson` are preserved from the stored row.
+  reference, `TrajectoryJson` and `OfpEquipmentWeightPerPassengerKg` are preserved from the stored row.
 - **Patch operations.** `SetTrajectoryJsonAsync` (`TrajectoryJson`) and
   `SetKmlTrackAsync` (`KmlTrackObjectKey` + `KmlTrackContentType`) use `ExecuteUpdate` filtered on
   id and owner: a single statement, no row load, no change tracking. Each also bumps `UpdatedDate`
@@ -177,12 +177,19 @@ behaves like a missing one (`null`/`false`).
   (read-only), applies the request onto it and hands it to `UpdateAsync`, so the columns the form
   does not own (status, flight outcome, simulation settings, precipitation, trajectory, KML) keep
   their stored values. Never build a fresh entity for an update: `UpdateAsync` writes every column.
-- **Balloon-weight snapshot.** `BasketWeightKg`, `BurnerWeightKg` and `CylindersWeightKg` are copied
-  from the balloon by the form when the balloon is picked on a new flight, and stored with the flight,
-  so later edits to the balloon never change what a saved flight was assessed with. A saved flight
-  keeps its snapshot even if its balloon is changed. The columns are nullable: rows saved without a
-  snapshot fall back to the balloon's current weights in the flight list and in
-  `FlightAssessmentInput.From`.
+- **Balloon-weight snapshot.** `EnvelopeWeightKg`, `BasketWeightKg`, `BurnerWeightKg` and
+  `CylindersWeightKg` are copied from the balloon by the form when the balloon is picked on a new flight
+  (re-snapshotted on every pick until the flight is saved), and stored with the flight, so later edits
+  to the balloon never change what a saved flight was assessed with. On a saved flight, changing the
+  balloon asks **Replace the weights?** first; without confirmation the flight keeps its snapshot. On
+  create the server fills any weight the request leaves empty from the caller's own balloon (issue #60).
+  The columns are nullable: rows saved without a snapshot fall back to the balloon's current weights in
+  the flight list and in `FlightAssessmentInput.From`. Rationale: docs/architecture.md, "Snapshot, not join".
+- **Profile and OFP snapshot (issue #60).** `OfpOperatorName` and `OfpPicWeightKg` are pre-filled from the
+  profile on a new flight (editable) and filled by the server on create when left empty.
+  `OfpEquipmentWeightPerPassengerKg` (decimal(5,2), not null) is set by the server on create from the
+  caller's OFP settings (default 7 kg); it is not part of the request and no update changes it. It is
+  returned on `FlightPreparationDto` and feeds `FlightAssessmentDto.OfpTotalWeightKg`.
 - **Not stored.** The landing-site pick on the form (`landingLocationId`) has no column and lives only
   in the local draft; `OfpLandingLocation` (free text) is stored.
 - **Title.** The form sends `"<launch location> · <date>"`; a blank title falls back to
