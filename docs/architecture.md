@@ -239,6 +239,41 @@ to be consumed reactively via signals.
   self-hosted MinIO store used for flight images/tracks/exports and map
   tiles — see [`docs/object-storage.md`](object-storage.md).
 
+## Snapshot, not join (flight reference values)
+
+A flight preparation **copies** the reference values it was planned with instead of reading them through a foreign key at
+display time (issue #60):
+
+| Copied onto the flight | From | When |
+|---|---|---|
+| `OfpOperatorName`, `OfpPicWeightKg` | the owner's profile (`UserProfile`) | on create |
+| `EnvelopeWeightKg`, `BasketWeightKg`, `BurnerWeightKg`, `CylindersWeightKg` | the picked balloon | on create, and whenever the balloon is picked on a not-yet-saved flight |
+| `OfpEquipmentWeightPerPassengerKg` | the owner's OFP settings (or the 7 kg default) | on create only (server-owned) |
+
+**Why not join?** A flight's paperwork (load calculation, OFP, PDF) is a historical record. Pilots routinely change their
+reference data: a burner is replaced, a basket swapped, a new operator name, a different equipment allowance. With a join,
+every such edit would silently rewrite the figures of every past flight, so a flown flight's paperwork would no longer show
+what was actually planned and assessed. Copying freezes the values at the moment of planning; `BalloonId` is kept only to
+name the balloon. The trade-off (a deliberate one) is that a correction to a balloon is not propagated to existing flights;
+the pilot re-picks the balloon on that flight and confirms the replacement.
+
+How it is enforced:
+
+- **Server.** `CreateFlightPreparationCommandHandler` takes the snapshot: values the request leaves empty are filled from the
+  caller's own profile and own balloon (read through `IBalloonService` as a non-admin caller, so another user's balloon id
+  snapshots nothing), and the equipment weight always comes from the caller's own OFP settings. Updates never re-read the
+  balloon, profile or settings, and `FlightPreparationRepository.UpdateAsync` preserves the equipment-weight snapshot.
+- **Form.** A new flight is pre-filled from the profile ("From your profile · editable for this flight") and re-snapshots the
+  balloon weights on every pick. On a saved flight, changing the balloon opens **Replace the weights?** (saved vs. new
+  weights); the weights change only on "Replace weights", "Keep saved weights" keeps the snapshot.
+- **OFP total.** `FlightAssessmentDto.OfpTotalWeightKg` = basic total + passengers x the flight's snapshotted equipment weight
+  (`OfpWeightCalculator`, the only home of that formula). The basic total, lift margin and verdict never include it.
+- **Tests.** `FlightPreparationSaveTests` (Application), `FlightSnapshotTests` (API, real database: editing the balloon,
+  profile and OFP setting afterwards leaves a stored flight untouched; user A never snapshots user B's data),
+  `FlightPreparationRepositoryTests` and `FlightDetailReaderTests` (Infrastructure).
+- **Existing rows.** Migration `FlightOfpEquipmentWeightSnapshot` back-fills each flight with its own owner's current OFP
+  setting, else 7 kg. Older rows without a balloon-weight snapshot keep falling back to the balloon's current weights.
+
 ## Deleting users (admin console)
 
 `DELETE /api/admin/users/{id}` (Admin only) hard-deletes an account. Rules:

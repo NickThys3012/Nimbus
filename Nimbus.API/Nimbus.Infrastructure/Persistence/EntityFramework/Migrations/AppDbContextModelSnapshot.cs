@@ -17,7 +17,7 @@ namespace Nimbus.Infrastructure.Persistence.EntityFramework.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.10")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -367,6 +367,10 @@ namespace Nimbus.Infrastructure.Persistence.EntityFramework.Migrations
                     b.Property<string>("Obstacles")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal>("OfpEquipmentWeightPerPassengerKg")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
 
                     b.Property<int?>("OfpFuelAvailableMinutes")
                         .HasColumnType("int");

@@ -15,6 +15,13 @@
       }
     </div>
   </div>
+  @if (profileHint() === 'filled') {
+    <div class="profile-hint" data-testid="ofp-profile-hint">FROM YOUR PROFILE · EDITABLE FOR THIS FLIGHT</div>
+  } @else if (profileHint() === 'empty') {
+    <div class="profile-hint" data-testid="ofp-profile-hint">
+      <i class="ti ti-user" aria-hidden="true"></i>SET THESE ONCE IN <a routerLink="/settings">SETTINGS → PROFILE</a>
+    </div>
+  }
   <div class="field-grid">
     <div class="field" [class.bad]="group().controls.ofpFuelAvailableMinutes.invalid && group().controls.ofpFuelAvailableMinutes.touched">
       <label for="fp-ofp-fuel-available">FUEL AVAILABLE MIN</label>

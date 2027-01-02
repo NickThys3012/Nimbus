@@ -49,6 +49,7 @@ describe('flight preparation mapper', () => {
       id: 'x',
       status: 'Planned',
       updatedDate: null,
+      ofpEquipmentWeightPerPassengerKg: 7,
       details: { ...toRequestDto(original, 'T'), flightTime: '18:45:00', sunsetTime: '21:03:00' },
     };
     const back = fromDto(dto);
@@ -60,7 +61,7 @@ describe('flight preparation mapper', () => {
   });
 
   it('restores the stored weight snapshot, and zero where a flight predates it', () => {
-    const dto: FlightPreparationDto = { id: 'x', status: 'Planned', updatedDate: null, details: toRequestDto(sampleValue(), 'T') };
+    const dto: FlightPreparationDto = { id: 'x', status: 'Planned', updatedDate: null, ofpEquipmentWeightPerPassengerKg: 7, details: toRequestDto(sampleValue(), 'T') };
     expect(fromDto(dto).loadCalculation).toMatchObject({ basketWeightKg: 90, burnerWeightKg: 20, cylindersWeightKg: 40 });
     const legacy = { ...dto, details: { ...dto.details, basketWeightKg: null, burnerWeightKg: undefined, cylindersWeightKg: null } };
     expect(fromDto(legacy).loadCalculation).toMatchObject({ basketWeightKg: 0, burnerWeightKg: 0, cylindersWeightKg: 0 });

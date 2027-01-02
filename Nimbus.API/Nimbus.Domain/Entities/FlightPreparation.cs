@@ -81,6 +81,11 @@ public class FlightPreparation : OwnedEntity
     public bool InstrumentsChecked { get; set; }
 
     // ----- Section 05 — load calculation -----
+    // Snapshot, not join (issue #60): envelope, basket, burner and cylinder weights are COPIED from the balloon when it is
+    // picked for the flight instead of being read through BalloonId at display time. A flight's paperwork is a
+    // historical record: if the pilot later swaps a burner and edits the balloon, a past flight must still show (and be
+    // assessed with) the weights it was planned with. A join would silently rewrite history. See docs/architecture.md,
+    // "Snapshot, not join".
     public decimal? EnvelopeWeightKg { get; set; }
 
     /// <summary>
@@ -121,8 +126,17 @@ public class FlightPreparation : OwnedEntity
     public string? BulletinText { get; set; }
 
     // ----- Section 08 — OFP -----
+    // Operator name and PIC weight are copied from the owner's profile when the flight is created (issue #60), for the
+    // same snapshot-not-join reason as the balloon weights above: editing the profile later never touches this flight.
     public string? OfpOperatorName { get; set; }
     public decimal? OfpPicWeightKg { get; set; }
+
+    /// <summary>
+    ///     The owner's OFP "equipment weight per passenger" in effect when the flight was created (issue #60), used by the
+    ///     OFP total-weight formula. Snapshotted, never joined: changing the OFP setting later never re-computes this
+    ///     flight's OFP total. Server-owned: the form cannot write it.
+    /// </summary>
+    public decimal OfpEquipmentWeightPerPassengerKg { get; set; }
     public int? OfpFuelAvailableMinutes { get; set; }
     public int? OfpFuelRequiredMinutes { get; set; }
     public string? OfpLandingLocation { get; set; }

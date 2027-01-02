@@ -20,9 +20,10 @@ import { Modal } from '../../components/modal/modal';
 import { SectionCard } from '../../components/section-card/section-card';
 import { formatDayMonthTime } from '../../core/format/dates';
 import { type CanComponentDeactivate } from '../../guards/unsaved-changes-guard';
-import { ApiError, type FlightAssessmentDto, FlightAssessmentService, FlightPreparationsService } from '../../core/api-client';
+import { ApiError, type BalloonDto, type FlightAssessmentDto, FlightAssessmentService, FlightPreparationsService, type ProfileDto } from '../../core/api-client';
 import { BalloonsStore } from '../../core/balloons/balloons.store';
 import { PilotsStore } from '../../core/pilots/pilots.store';
+import { ProfileStore } from '../../core/profile/profile.store';
 import { buildAssessmentRequest } from '../../core/flight-preparations/assessment-request';
 import { verdictClass, verdictLabel } from '../../core/flight-preparations/verdict';
 import { LaunchLocationsStore } from '../../core/launch-locations/launch-locations.store';
@@ -63,6 +64,24 @@ import { MeteoSection } from './sections/meteo-section/meteo-section';
 import { OfpSection } from './sections/ofp-section/ofp-section';
 import { PaxBriefingSection } from './sections/pax-briefing-section/pax-briefing-section';
 import { RouteSection } from './sections/route-section/route-section';
+
+/** The four balloon weights a flight snapshots (issue #60). */
+const BALLOON_WEIGHT_KEYS = ['envelopeWeightKg', 'basketWeightKg', 'burnerWeightKg', 'cylindersWeightKg'] as const;
+type BalloonWeights = Record<(typeof BALLOON_WEIGHT_KEYS)[number], number>;
+
+const weightsOf = (b: BalloonDto): BalloonWeights => ({
+  envelopeWeightKg: Number(b.envelopeWeightKg),
+  basketWeightKg: Number(b.basketWeightKg),
+  burnerWeightKg: Number(b.burnerWeightKg),
+  cylindersWeightKg: Number(b.cylindersWeightKg),
+});
+
+/** A balloon change on a saved flight that waits for the pilot's answer before its weights replace the snapshot. */
+export interface PendingBalloonSnapshot {
+  registration: string;
+  rows: { label: string; current: number; next: number }[];
+  weights: BalloonWeights;
+}
 
 /** One section with a validation error, as summarized in the save-error banner (mockup frame 2A). */
 interface SectionErrorSummary {
@@ -112,6 +131,7 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
   protected readonly wind = inject(WindProfileFetcher);
   protected readonly sun = inject(SunTimesLoader);
   private readonly balloonsStore = inject(BalloonsStore);
+  private readonly profileStore = inject(ProfileStore);
   private readonly locationsStore = inject(LaunchLocationsStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
@@ -200,6 +220,23 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
   /** True while this component swaps `/new` for its own freshly-assigned id URL — that param
    *  change re-runs `canDeactivate`, but it isn't the pilot leaving, so the guard must not prompt. */
   private assigningId = false;
+
+  /** Set while the "Replace the weights?" dialog (issue #60) asks whether a saved flight takes its new balloon's weights. */
+  protected readonly pendingBalloonSnapshot = signal<PendingBalloonSnapshot | null>(null);
+  /** The OFP equipment weight per passenger the server snapshotted when this flight was created; null for an unsaved flight
+   *  (the server then uses the pilot's current OFP setting). Sent with the live assessment so a saved flight keeps its figure. */
+  protected readonly equipmentWeightSnapshot = signal<number | null>(null);
+  /** The OFP section's "from your profile" hint: only on a flight that has never been saved (issue #60). */
+  protected readonly ofpProfileHint = computed<'filled' | 'empty' | null>(() => {
+    if (this.isExistingFlight()) return null;
+    const profile = this.loadedProfile();
+    if (!profile) return null;
+    return profile.operatorName || (profile.picWeightKg !== null && profile.picWeightKg !== undefined) ? 'filled' : 'empty';
+  });
+  /** The pilot's profile once loaded; undefined while loading or when it failed (a resource in error throws on `value()`). */
+  private readonly loadedProfile = computed(() => (this.profileStore.profile.hasValue() ? this.profileStore.profile.value() : undefined));
+  /** True from hydrating a brand new flight until the profile values have been copied onto it (issue #60). */
+  private profilePrefillPending = false;
 
   private lastKnownId: string | null = null;
   private valueSub: Subscription | null = null;
@@ -298,7 +335,12 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
       computed(() => {
         this.formVersion();
         const pilot = this.pilotsStore.list().find((p) => p.id === this.pilotId());
-        return buildAssessmentRequest(this.form().controls.loadCalculation.getRawValue(), Number(pilot?.weightKg ?? 0), this.weatherContext());
+        return buildAssessmentRequest(
+          this.form().controls.loadCalculation.getRawValue(),
+          Number(pilot?.weightKg ?? 0),
+          this.weatherContext(),
+          this.equipmentWeightSnapshot(),
+        );
       }),
     ).pipe(
       debounceTime(150),
@@ -316,6 +358,11 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
     effect(() => this.wind.hourUtc.set(this.flightHourUtc()));
     effect(() => this.sun.coordinates.set(this.launchCoordinates()));
     effect(() => this.sun.date.set(this.flightDateValue()));
+    // The profile may still be loading when a new flight is hydrated; copy it over as soon as it arrives.
+    effect(() => {
+      const profile = this.loadedProfile();
+      if (profile) untracked(() => this.prefillFromProfile(this.form(), profile));
+    });
     effect(() => {
       const times = this.sun.times();
       const g = this.form().controls.general.controls;
@@ -491,7 +538,10 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
     this.saving.set(true);
     this.saveFailure.set(null);
     return call.pipe(
-      tap((stored) => this.onSaved(stored.id, stored.updatedDate, value)),
+      tap((stored) => {
+        this.equipmentWeightSnapshot.set(Number(stored.ofpEquipmentWeightPerPassengerKg));
+        this.onSaved(stored.id, stored.updatedDate, value);
+      }),
       map(() => true),
       catchError((error: unknown) => {
         this.saveFailure.set(this.describeSaveError(error));
@@ -581,6 +631,7 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
       .pipe(
         map((stored) => ({
           value: fromDto(stored),
+          equipmentWeightKg: Number(stored.ofpEquipmentWeightPerPassengerKg),
           // A flight never edited since creation has no update stamp; any autosave counts as newer.
           updatedAt: stored.updatedDate ?? new Date(0).toISOString(),
         })),
@@ -602,7 +653,10 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
       .subscribe((saved) => this.applyHydration(id, saved));
   }
 
-  private applyHydration(id: string, saved: { value: FlightPreparationFormValue; updatedAt: string } | null): void {
+  private applyHydration(
+    id: string,
+    saved: { value: FlightPreparationFormValue; updatedAt: string; equipmentWeightKg?: number } | null,
+  ): void {
     const autosave = id === NEW_FLIGHT_PREPARATION_ID ? null : this.draftStore.loadAutosave<FlightPreparationFormValue>(id);
 
     // An autosave restores over the saved baseline when it's newer and actually differs from it —
@@ -628,8 +682,14 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
       form.controls.paxBriefing.patchValue(defaultPaxBriefing());
     }
     form.markAsPristine();
+    // Only a brand new flight (nothing saved, no draft) is pre-filled from the profile; a saved one keeps its snapshot.
+    this.profilePrefillPending = !valueToUse;
+    this.equipmentWeightSnapshot.set(saved?.equipmentWeightKg ?? null);
+    this.pendingBalloonSnapshot.set(null);
 
     this.replaceForm(form);
+    const profile = this.loadedProfile();
+    if (profile) this.prefillFromProfile(form, profile);
     this.flightId.set(id);
     this.savedAt.set(saved?.updatedAt ?? null);
     this.savedBaseline.set(saved?.value ?? null);
@@ -650,9 +710,12 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
     this.form.set(form);
     this.formVersion.update((v) => v + 1);
 
-    this.balloonSub = form.controls.general.controls.balloonId.valueChanges.subscribe((id) =>
-      this.snapshotBalloonWeights(form, id),
-    );
+    let previousBalloonId = form.controls.general.controls.balloonId.value;
+    this.balloonSub = form.controls.general.controls.balloonId.valueChanges.subscribe((id) => {
+      if (id === previousBalloonId) return;
+      previousBalloonId = id;
+      this.snapshotBalloonWeights(form, id);
+    });
     this.valueSub = form.valueChanges.subscribe(() => this.formVersion.update((v) => v + 1));
     this.autosaveSub = form.valueChanges.pipe(debounceTime(400)).subscribe(() => {
       if (!form.dirty) return;
@@ -661,18 +724,65 @@ export default class FlightPreparationFormPage implements CanComponentDeactivate
     });
   }
 
-  /** Copies the picked balloon's reference weights onto a flight that has not been saved yet, so
-   *  later edits to the balloon never change the weights this flight was prepared with. Saved
-   *  flights keep their snapshot. */
+  /**
+   * Snapshot, not join (issue #60): the picked balloon's reference weights are copied onto the flight, so later edits to the
+   * balloon never change the weights this flight was prepared with. A flight that has not been saved yet simply re-snapshots
+   * on every pick; a saved flight keeps its snapshot unless the pilot confirms replacing it ("Replace the weights?").
+   */
   private snapshotBalloonWeights(form: FlightPreparationForm, balloonId: string): void {
-    if (this.isExistingFlight()) return;
     const balloon = this.balloonsStore.list().find((b) => b.id === balloonId);
-    if (!balloon) return;
-    form.controls.loadCalculation.patchValue({
-      envelopeWeightKg: Number(balloon.envelopeWeightKg),
-      basketWeightKg: Number(balloon.basketWeightKg),
-      burnerWeightKg: Number(balloon.burnerWeightKg),
-      cylindersWeightKg: Number(balloon.cylindersWeightKg),
-    });
+    if (!balloon) {
+      this.pendingBalloonSnapshot.set(null);
+      return;
+    }
+    const next = weightsOf(balloon);
+    if (!this.isExistingFlight()) {
+      form.controls.loadCalculation.patchValue(next);
+      return;
+    }
+    const load = form.controls.loadCalculation.getRawValue();
+    const rows = BALLOON_WEIGHT_KEYS.map((key) => ({ label: WEIGHT_LABELS[key], current: Number(load[key]), next: next[key] }));
+    // Nothing would change: no need to ask.
+    if (rows.every((r) => r.current === r.next)) {
+      this.pendingBalloonSnapshot.set(null);
+      return;
+    }
+    this.pendingBalloonSnapshot.set({ registration: balloon.registration, rows, weights: next });
+  }
+
+  /** "Replace weights": the saved flight takes the newly picked balloon's current weights. */
+  protected replaceBalloonWeights(): void {
+    const pending = this.pendingBalloonSnapshot();
+    if (!pending) return;
+    const load = this.form().controls.loadCalculation;
+    load.patchValue(pending.weights);
+    load.markAsDirty();
+    this.pendingBalloonSnapshot.set(null);
+  }
+
+  /** "Keep saved weights" (and Escape): the balloon changes, the flight keeps the weights it was saved with. */
+  protected keepBalloonWeights(): void {
+    this.pendingBalloonSnapshot.set(null);
+  }
+
+  /**
+   * Copies operator name and PIC weight from the pilot's profile onto a brand new flight (issue #60), once. They stay
+   * editable for this flight; values already typed are never overwritten, and the form is not marked dirty.
+   */
+  private prefillFromProfile(form: FlightPreparationForm, profile: ProfileDto): void {
+    if (!this.profilePrefillPending || form !== this.form()) return;
+    this.profilePrefillPending = false;
+    const ofp = form.controls.ofp.controls;
+    if (profile.operatorName && !ofp.ofpOperatorName.value) ofp.ofpOperatorName.setValue(profile.operatorName);
+    if (profile.picWeightKg !== null && profile.picWeightKg !== undefined && !Number(ofp.ofpPicWeightKg.value)) {
+      ofp.ofpPicWeightKg.setValue(Number(profile.picWeightKg));
+    }
   }
 }
+
+const WEIGHT_LABELS: Record<(typeof BALLOON_WEIGHT_KEYS)[number], string> = {
+  envelopeWeightKg: 'Envelope',
+  basketWeightKg: 'Basket',
+  burnerWeightKg: 'Burner',
+  cylindersWeightKg: 'Cylinders',
+};

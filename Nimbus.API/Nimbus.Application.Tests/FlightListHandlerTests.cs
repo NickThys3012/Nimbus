@@ -88,7 +88,7 @@ public class FlightListHandlerTests
         public Task<IReadOnlyList<FlightAssessmentDto>> AssessManyAsync(IReadOnlyList<FlightAssessmentInput> inputs, CancellationToken ct = default)
         {
             BatchCalls++;
-            return Task.FromResult<IReadOnlyList<FlightAssessmentDto>>(inputs.Select(_ => new FlightAssessmentDto(0, 0, 0, null, "sentinel")).ToList());
+            return Task.FromResult<IReadOnlyList<FlightAssessmentDto>>(inputs.Select(_ => new FlightAssessmentDto(0, 0, 0, null, "sentinel", 0, 0)).ToList());
         }
     }
 

@@ -50,6 +50,7 @@ public class FlightDetailReaderTests
         ];
         var snapshot = NewFlight("S", balloon.Id, location.Id, pilot.Id);
         (snapshot.BasketWeightKg, snapshot.BurnerWeightKg, snapshot.CylindersWeightKg) = (55m, 22m, 33m);
+        snapshot.OfpEquipmentWeightPerPassengerKg = 8.5m;
         var deleted = NewFlight("D", balloon.Id, location.Id, pilot.Id);
         deleted.IsDeleted = true;
         db.AddRange(flight, snapshot, deleted);
@@ -165,5 +166,6 @@ public class FlightDetailReaderTests
 
         var withSnapshot = (await Get(_owner, _snapshotFlight)).Data!.Assessment;
         Assert.That((withSnapshot.BasketWeightKg, withSnapshot.BurnerWeightKg, withSnapshot.CylindersWeightKg), Is.EqualTo((55m, 22m, 33m)));
+        Assert.That(withSnapshot.EquipmentWeightPerPassengerKg, Is.EqualTo(8.5m), "the OFP equipment weight is read from the flight's own snapshot (issue #60)");
     }
 }

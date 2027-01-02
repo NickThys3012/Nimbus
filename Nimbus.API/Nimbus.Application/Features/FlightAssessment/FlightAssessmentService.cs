@@ -1,4 +1,5 @@
 using Nimbus.Application.Common.Interfaces;
+using Nimbus.Application.Features.OfpSettings;
 using Nimbus.Application.Features.GoNoGoThresholds.Queries.GetMyGoNoGoThresholds;
 using Nimbus.Contracts.DTOs.Features.FlightAssessment;
 using Nimbus.Domain.Interfaces;
@@ -19,13 +20,13 @@ public sealed class FlightAssessmentService : IFlightAssessmentService
     public async Task<FlightAssessmentDto> AssessAsync(FlightAssessmentInput input, CancellationToken ct = default)
     {
         var limits = await ResolveLimitsAsync(ct);
-        return Map(FlightAssessor.Assess(input, limits));
+        return Map(input, FlightAssessor.Assess(input, limits));
     }
 
     public async Task<IReadOnlyList<FlightAssessmentDto>> AssessManyAsync(IReadOnlyList<FlightAssessmentInput> inputs, CancellationToken ct = default)
     {
         var limits = await ResolveLimitsAsync(ct);
-        return inputs.Select(i => Map(FlightAssessor.Assess(i, limits))).ToList();
+        return inputs.Select(i => Map(i, FlightAssessor.Assess(i, limits))).ToList();
     }
 
     private async Task<GoNoGoLimits> ResolveLimitsAsync(CancellationToken ct)
@@ -34,6 +35,14 @@ public sealed class FlightAssessmentService : IFlightAssessmentService
         return new GoNoGoLimits(t.WindYellowKt, t.WindRedKt, t.VisibilityYellowKm, t.VisibilityRedKm, t.CapeYellow, t.CapeRed);
     }
 
-    private static FlightAssessmentDto Map(FlightAssessmentResult a) =>
-        new(a.TotalWeightKg, a.PassengersWeightKg, a.MarginKg, a.LiftSufficient, a.Verdict.ToString().ToLowerInvariant());
+    // The OFP total goes through OfpWeightCalculator, the single home of that formula; the basic total, margin and
+    // verdict stay exactly what FlightAssessor computed.
+    private static FlightAssessmentDto Map(FlightAssessmentInput i, FlightAssessmentResult a)
+    {
+        var passengers = i.PassengerWeightsKg.Count;
+        return new FlightAssessmentDto(
+            a.TotalWeightKg, a.PassengersWeightKg, a.MarginKg, a.LiftSufficient, a.Verdict.ToString().ToLowerInvariant(),
+            OfpWeightCalculator.EquipmentWeightKg(passengers, i.EquipmentWeightPerPassengerKg),
+            OfpWeightCalculator.TotalWeightKg(a.TotalWeightKg, passengers, i.EquipmentWeightPerPassengerKg));
+    }
 }

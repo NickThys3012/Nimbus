@@ -1,6 +1,8 @@
 using Nimbus.Application.Common;
 using Nimbus.Application.Common.Exceptions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nimbus.Application.Common.Interfaces;
+using Nimbus.Application.Features.Balloons;
 using Nimbus.Application.Features.FlightPreparations;
 using Nimbus.Application.Features.FlightPreparations.Commands.CreateFlightPreparation;
 using Nimbus.Application.Features.FlightPreparations.Commands.UpdateFlightPreparation;
@@ -101,7 +103,7 @@ public class FlightPreparationSaveTests
     {
         var me = Guid.NewGuid();
         var repo = new Repo();
-        var created = await new CreateFlightPreparationCommandHandler(repo, new Me(me), new RichTextSanitizer()).Handle(new CreateFlightPreparationCommand(Req()), default);
+        var created = await CreateHandler(repo, me).Handle(new CreateFlightPreparationCommand(Req()), default);
 
         Assert.That(repo.Rows.Single().OwnerId, Is.EqualTo(me));
         Assert.That(created.Status, Is.EqualTo("Planned"));
@@ -198,7 +200,7 @@ public class FlightPreparationSaveTests
     public async Task Create_StoresTheBriefingSanitised()
     {
         var repo = new Repo();
-        await new CreateFlightPreparationCommandHandler(repo, new Me(Guid.NewGuid()), new RichTextSanitizer())
+        await CreateHandler(repo, Guid.NewGuid())
             .Handle(new CreateFlightPreparationCommand(Req() with { PaxBriefingText = Hostile }), default);
 
         Assert.That(repo.Rows.Single().PaxBriefingText, Is.EqualTo("<p>Hold on</p>"));
@@ -255,6 +257,201 @@ public class FlightPreparationSaveTests
         Assert.That(v.Validate(Req() with { Passengers = [new PassengerDto("", 70, false, false, false)] }).IsValid, Is.False);
         Assert.That(v.Validate(Req() with { Passengers = [new PassengerDto("A", 0, false, false, false)] }).IsValid, Is.False);
         Assert.That(v.Validate(Req() with { Passengers = Enumerable.Range(0, 31).Select(i => new PassengerDto($"P{i}", 70, false, false, false)).ToList() }).IsValid, Is.False);
+    }
+
+    // ----- Snapshot-on-select (issue #60) -----
+
+    private static CreateFlightPreparationCommandHandler CreateHandler(
+        Repo repo, Guid me, Profiles? profiles = null, Balloons? balloons = null, OfpSettingsRows? ofp = null, bool admin = false) =>
+        new(repo, new Me(me, admin), new RichTextSanitizer(), profiles ?? new Profiles(), BalloonServiceOver(balloons ?? new Balloons()), ofp ?? new OfpSettingsRows());
+
+    private static BalloonService BalloonServiceOver(Balloons balloons) => new(balloons, new NoUsage(), NullLogger<BalloonService>.Instance);
+
+    /// <summary>A request as an API client that sends no snapshot values at all would make it.</summary>
+    private static FlightPreparationRequestDto BareReq(Guid balloonId) => Req() with
+    {
+        BalloonId = balloonId,
+        EnvelopeWeightKg = null, BasketWeightKg = null, BurnerWeightKg = null, CylindersWeightKg = null,
+        OfpOperatorName = null, OfpPicWeightKg = null
+    };
+
+    private static Balloon BalloonOf(Guid owner) => new()
+    {
+        Id = Guid.NewGuid(), OwnerId = owner, Registration = "OO-BXA", Type = "Cameron Z-105",
+        EnvelopeWeightKg = 110m, BasketWeightKg = 75m, BurnerWeightKg = 28m, CylindersWeightKg = 66m
+    };
+
+    [Test]
+    public async Task Create_CopiesOperatorNameAndPicWeight_FromTheCallersOwnProfile()
+    {
+        var (me, other) = (Guid.NewGuid(), Guid.NewGuid());
+        var profiles = new Profiles();
+        profiles.Rows.Add(new UserProfile { Id = Guid.NewGuid(), OwnerId = me, OperatorName = " Skyline Ballooning ", PicWeightKg = 82m });
+        profiles.Rows.Add(new UserProfile { Id = Guid.NewGuid(), OwnerId = other, OperatorName = "Someone Else", PicWeightKg = 99m });
+        var repo = new Repo();
+
+        var created = await CreateHandler(repo, me, profiles).Handle(new CreateFlightPreparationCommand(BareReq(Guid.NewGuid())), default);
+
+        Assert.That(created.Details.OfpOperatorName, Is.EqualTo("Skyline Ballooning"));
+        Assert.That(created.Details.OfpPicWeightKg, Is.EqualTo(82m));
+    }
+
+    [Test]
+    public async Task Create_KeepsOperatorValuesThePilotEdited_AndWorksWithoutAProfile()
+    {
+        var me = Guid.NewGuid();
+        var profiles = new Profiles();
+        profiles.Rows.Add(new UserProfile { Id = Guid.NewGuid(), OwnerId = me, OperatorName = "Skyline Ballooning", PicWeightKg = 82m });
+
+        var edited = await CreateHandler(new Repo(), me, profiles)
+            .Handle(new CreateFlightPreparationCommand(BareReq(Guid.NewGuid()) with { OfpOperatorName = "Charter Co", OfpPicWeightKg = 90m }), default);
+        var noProfile = await CreateHandler(new Repo(), Guid.NewGuid())
+            .Handle(new CreateFlightPreparationCommand(BareReq(Guid.NewGuid())), default);
+
+        Assert.That((edited.Details.OfpOperatorName, edited.Details.OfpPicWeightKg), Is.EqualTo(("Charter Co", (decimal?)90m)));
+        Assert.That((noProfile.Details.OfpOperatorName, noProfile.Details.OfpPicWeightKg), Is.EqualTo(((string?)null, (decimal?)null)));
+    }
+
+    [Test]
+    public async Task Create_CopiesTheSelectedBalloonsWeights_OntoTheFlight()
+    {
+        var me = Guid.NewGuid();
+        var balloons = new Balloons();
+        var balloon = BalloonOf(me);
+        balloons.Rows.Add(balloon);
+        var repo = new Repo();
+
+        await CreateHandler(repo, me, balloons: balloons).Handle(new CreateFlightPreparationCommand(BareReq(balloon.Id)), default);
+
+        var f = repo.Rows.Single();
+        Assert.That((f.EnvelopeWeightKg, f.BasketWeightKg, f.BurnerWeightKg, f.CylindersWeightKg), Is.EqualTo(((decimal?)110m, (decimal?)75m, (decimal?)28m, (decimal?)66m)));
+    }
+
+    [Test]
+    public async Task Create_KeepsWeightsTheFormAlreadySnapshotted()
+    {
+        var me = Guid.NewGuid();
+        var balloons = new Balloons();
+        var balloon = BalloonOf(me);
+        balloons.Rows.Add(balloon);
+        var repo = new Repo();
+
+        await CreateHandler(repo, me, balloons: balloons).Handle(new CreateFlightPreparationCommand(Req() with { BalloonId = balloon.Id, EnvelopeWeightKg = 100m }), default);
+
+        var f = repo.Rows.Single();
+        Assert.That((f.EnvelopeWeightKg, f.BasketWeightKg, f.BurnerWeightKg, f.CylindersWeightKg), Is.EqualTo(((decimal?)100m, (decimal?)90m, (decimal?)25m, (decimal?)60m)));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Create_NeverSnapshotsAnotherUsersBalloon_EvenForAnAdmin(bool admin)
+    {
+        var (me, other) = (Guid.NewGuid(), Guid.NewGuid());
+        var balloons = new Balloons();
+        var theirs = BalloonOf(other);
+        balloons.Rows.Add(theirs);
+        var repo = new Repo();
+
+        await CreateHandler(repo, me, balloons: balloons, admin: admin).Handle(new CreateFlightPreparationCommand(BareReq(theirs.Id)), default);
+
+        var f = repo.Rows.Single();
+        Assert.That(new[] { f.EnvelopeWeightKg, f.BasketWeightKg, f.BurnerWeightKg, f.CylindersWeightKg }, Is.All.Null, "user B's balloon weights never leak into user A's flight");
+        Assert.That(f.OwnerId, Is.EqualTo(me));
+    }
+
+    [Test]
+    public async Task EditingTheBalloonOrProfileAfterwards_NeverAltersAnExistingFlightsSnapshot()
+    {
+        var me = Guid.NewGuid();
+        var balloons = new Balloons();
+        var balloon = BalloonOf(me);
+        balloons.Rows.Add(balloon);
+        var profiles = new Profiles();
+        var profile = new UserProfile { Id = Guid.NewGuid(), OwnerId = me, OperatorName = "Skyline Ballooning", PicWeightKg = 82m };
+        profiles.Rows.Add(profile);
+        var ofp = new OfpSettingsRows();
+        var setting = new Nimbus.Domain.Entities.OfpSettings { Id = Guid.NewGuid(), OwnerId = me, EquipmentWeightPerPassengerKg = 7m };
+        ofp.Rows.Add(setting);
+        var repo = new Repo();
+        var created = await CreateHandler(repo, me, profiles, balloons, ofp).Handle(new CreateFlightPreparationCommand(BareReq(balloon.Id)), default);
+
+        // The pilot swaps the burner (edits the balloon through its own service), changes profile and OFP setting...
+        var service = BalloonServiceOver(balloons);
+        var edited = BalloonOf(me);
+        edited.BurnerWeightKg = 35m;
+        edited.EnvelopeWeightKg = 120m;
+        Assert.That(await service.UpdateAsync(new Nimbus.Application.Common.Ownership.Caller(me, false), balloon.Id, edited), Is.EqualTo(Nimbus.Application.Common.Ownership.OwnedResult.Success));
+        Assert.That(balloon.BurnerWeightKg, Is.EqualTo(35m), "the balloon itself did change");
+        (profile.OperatorName, profile.PicWeightKg, setting.EquipmentWeightPerPassengerKg) = ("New Operator", 95m, 12m);
+
+        // ...and then re-saves the old flight with the values the form loaded from it.
+        var stored = repo.Rows.Single();
+        await new UpdateFlightPreparationCommandHandler(repo, new Access(repo), new Me(me), new RichTextSanitizer())
+            .Handle(new UpdateFlightPreparationCommand(stored.Id, stored.MapToRequestDto()), default);
+
+        var after = repo.Rows.Single();
+        Assert.That((after.EnvelopeWeightKg, after.BurnerWeightKg), Is.EqualTo(((decimal?)110m, (decimal?)28m)));
+        Assert.That((after.OfpOperatorName, after.OfpPicWeightKg), Is.EqualTo(("Skyline Ballooning", (decimal?)82m)));
+        Assert.That(after.OfpEquipmentWeightPerPassengerKg, Is.EqualTo(7m));
+        Assert.That(created.OfpEquipmentWeightPerPassengerKg, Is.EqualTo(7m));
+    }
+
+    [Test]
+    public async Task Create_SnapshotsTheCallersOwnOfpEquipmentWeight_OrTheDefault()
+    {
+        var (me, other) = (Guid.NewGuid(), Guid.NewGuid());
+        var ofp = new OfpSettingsRows();
+        ofp.Rows.Add(new Nimbus.Domain.Entities.OfpSettings { Id = Guid.NewGuid(), OwnerId = me, EquipmentWeightPerPassengerKg = 0m });
+        ofp.Rows.Add(new Nimbus.Domain.Entities.OfpSettings { Id = Guid.NewGuid(), OwnerId = other, EquipmentWeightPerPassengerKg = 12m });
+
+        var mine = await CreateHandler(new Repo(), me, ofp: ofp).Handle(new CreateFlightPreparationCommand(Req()), default);
+        var noSetting = await CreateHandler(new Repo(), Guid.NewGuid(), ofp: ofp).Handle(new CreateFlightPreparationCommand(Req()), default);
+
+        Assert.That(mine.OfpEquipmentWeightPerPassengerKg, Is.EqualTo(0m), "0 kg is a valid setting, not 'missing'");
+        Assert.That(noSetting.OfpEquipmentWeightPerPassengerKg, Is.EqualTo(7m));
+    }
+
+    [Test]
+    public void Mapper_ApplyingARequest_NeverTouchesTheEquipmentWeightSnapshot()
+    {
+        var stored = new FlightPreparation { OfpEquipmentWeightPerPassengerKg = 9m };
+        Req().ApplyTo(stored);
+        Assert.That(stored.OfpEquipmentWeightPerPassengerKg, Is.EqualTo(9m));
+    }
+
+    private sealed class Profiles : IUserProfileRepository
+    {
+        public List<UserProfile> Rows { get; } = [];
+        public Task<UserProfile?> GetByOwnerAsync(Guid ownerId, CancellationToken ct = default) => Task.FromResult(Rows.FirstOrDefault(p => p.OwnerId == ownerId));
+        public Task AddAsync(UserProfile entity, CancellationToken ct = default) { Rows.Add(entity); return Task.CompletedTask; }
+        public Task UpdateAsync(UserProfile entity, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class OfpSettingsRows : IOfpSettingsRepository
+    {
+        public List<Nimbus.Domain.Entities.OfpSettings> Rows { get; } = [];
+        public Task<Nimbus.Domain.Entities.OfpSettings?> GetByOwnerAsync(Guid ownerId, CancellationToken ct = default) => Task.FromResult(Rows.FirstOrDefault(p => p.OwnerId == ownerId));
+        public Task AddAsync(Nimbus.Domain.Entities.OfpSettings entity, CancellationToken ct = default) { Rows.Add(entity); return Task.CompletedTask; }
+        public Task UpdateAsync(Nimbus.Domain.Entities.OfpSettings entity, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RemoveAsync(Nimbus.Domain.Entities.OfpSettings entity, CancellationToken ct = default) { Rows.Remove(entity); return Task.CompletedTask; }
+    }
+
+    /// <summary>Owner-agnostic like the real repository; the owner check lives in <see cref="BalloonService" />.</summary>
+    private sealed class Balloons : IBalloonRepository
+    {
+        public List<Balloon> Rows { get; } = [];
+        public Task<Balloon?> GetByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult(Rows.FirstOrDefault(b => b.Id == id));
+        public Task<IReadOnlyList<Balloon>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Balloon>>(Rows);
+        public Task<IReadOnlyList<Balloon>> ListByOwnerAsync(Guid ownerId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Balloon>>(Rows.Where(b => b.OwnerId == ownerId).ToList());
+        public Task AddAsync(Balloon entity, CancellationToken ct = default) { Rows.Add(entity); return Task.CompletedTask; }
+        public Task UpdateAsync(Balloon entity, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RemoveAsync(Balloon entity, CancellationToken ct = default) { Rows.Remove(entity); return Task.CompletedTask; }
+        public Task<bool> RegistrationExistsAsync(Guid ownerId, string registration, Guid? excludingId, CancellationToken ct = default) => Task.FromResult(false);
+    }
+
+    private sealed class NoUsage : IBalloonUsageReader
+    {
+        public Task<BalloonUsage> GetUsageAsync(Guid ownerId, Guid balloonId, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class Me(Guid id, bool admin = false) : ICurrentUserService

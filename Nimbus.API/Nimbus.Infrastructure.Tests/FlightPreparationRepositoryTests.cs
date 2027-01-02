@@ -227,6 +227,7 @@ public class FlightPreparationRepositoryTests
     {
         var owner = Guid.NewGuid();
         var flight = NewFlight(owner);
+        flight.OfpEquipmentWeightPerPassengerKg = 7m;
         await using (var db = CreateContext())
         {
             var repo = new FlightPreparationRepository(db);
@@ -235,7 +236,11 @@ public class FlightPreparationRepositoryTests
             await repo.SetKmlTrackAsync(owner, flight.Id, "k/key.kml", "application/vnd.google-earth.kml+xml");
         }
 
-        var edit = new FlightPreparation { Id = flight.Id, OwnerId = Guid.NewGuid(), Title = "Edited", FlightDate = flight.FlightDate, FlightTime = flight.FlightTime };
+        var edit = new FlightPreparation
+        {
+            Id = flight.Id, OwnerId = Guid.NewGuid(), Title = "Edited", FlightDate = flight.FlightDate, FlightTime = flight.FlightTime,
+            OfpEquipmentWeightPerPassengerKg = 12m
+        };
         edit.Passengers.Add(new Passenger { Name = "B", WeightKg = 80 });
         edit.Passengers.Add(new Passenger { Name = "A", WeightKg = 60 });
 
@@ -250,6 +255,7 @@ public class FlightPreparationRepositoryTests
         Assert.That(stored.WindLevels, Is.Empty);
         Assert.That(stored.TrajectoryJson, Is.EqualTo("{\"a\":1}"));
         Assert.That(stored.KmlTrackObjectKey, Is.EqualTo("k/key.kml"));
+        Assert.That(stored.OfpEquipmentWeightPerPassengerKg, Is.EqualTo(7m), "the OFP equipment snapshot is taken on create only (issue #60)");
         Assert.That(await read.Passengers.IgnoreQueryFilters().CountAsync(p => p.FlightPreparationId == flight.Id), Is.EqualTo(2));
     }
 

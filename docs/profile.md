@@ -13,10 +13,12 @@ pre-fill every new flight preparation.
 
 Validation: weight > 0 and <= 500, max 2 decimals; name <= 200 characters. Mirrored in the Angular form.
 
-## Snapshot onto flights
-Flight preparations do not exist yet. When they are added, creation must **copy** `OperatorName` / `PicWeightKg` from
-`IUserProfileRepository.GetByOwnerAsync(currentUser)` into the flight (missing values stay empty and never block creation).
-The flight stores its own copy, so later profile edits never change existing flights.
+## Snapshot onto flights (issue #60)
+A new flight is pre-filled with `OperatorName` / `PicWeightKg` in the form (editable for that flight), and
+`CreateFlightPreparationCommandHandler` copies them from `IUserProfileRepository.GetByOwnerAsync(currentUser)` into
+`OfpOperatorName` / `OfpPicWeightKg` when the request leaves them empty (missing values stay empty and never block
+creation). The flight stores its own copy, so later profile edits never change existing flights; saved flights are never
+re-filled. See docs/architecture.md, "Snapshot, not join".
 
 ## Per-user isolation
 Owner comes from the auth principal only; the request DTO has no owner/id. Handlers query by `OwnerId == currentUser`.

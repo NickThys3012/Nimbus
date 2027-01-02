@@ -19,6 +19,8 @@ public sealed class AssessFlightQueryValidator : AbstractValidator<AssessFlightQ
             RuleFor(q => q.Flight.WindSpeedKt).InclusiveBetween(0m, 500m).When(q => q.Flight.WindSpeedKt is not null);
             RuleFor(q => q.Flight.VisibilityKm).InclusiveBetween(0m, 1000m).When(q => q.Flight.VisibilityKm is not null);
             RuleFor(q => q.Flight.CapeJPerKg).InclusiveBetween(0m, 20000m).When(q => q.Flight.CapeJPerKg is not null);
+            // Same range as the OFP setting itself (issue #28).
+            RuleFor(q => q.Flight.EquipmentWeightPerPassengerKg).InclusiveBetween(0m, 100m).When(q => q.Flight.EquipmentWeightPerPassengerKg is not null);
         });
     }
 }

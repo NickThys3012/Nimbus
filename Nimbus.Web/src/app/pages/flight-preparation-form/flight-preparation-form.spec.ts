@@ -15,6 +15,8 @@ import {
   LaunchLocationsService,
   LiftCalculationService,
   PilotsService,
+  type ProfileDto,
+  ProfileService,
   SolarService,
   WeatherService,
 } from '../../core/api-client';
@@ -40,6 +42,8 @@ describe('FlightPreparationFormPage', () => {
   let assessmentApi: ReturnType<typeof vi.fn<(request: unknown) => unknown>>;
   let weatherApi: { getApiWeatherMetarTaf: ReturnType<typeof vi.fn>; getApiWeatherWindProfile: ReturnType<typeof vi.fn> };
   let solarApi: { getApiSolarSunTimes: ReturnType<typeof vi.fn> };
+  /** The signed-in pilot's profile as the API returns it (issue #60 pre-fill). */
+  let profile: ProfileDto;
 
   const httpError = (status: number) =>
     new ApiError({ method: 'GET', url: '/api/flight-preparations' } as never, { url: '', ok: false, status, statusText: '', body: null }, `HTTP ${status}`);
@@ -56,6 +60,7 @@ describe('FlightPreparationFormPage', () => {
     } as Storage;
     email = 'pilot.a@example.com';
     server = {};
+    profile = { operatorName: null, picWeightKg: null };
     assessmentApi = vi.fn().mockReturnValue(
       of({ totalWeightKg: 0, passengersWeightKg: 0, marginKg: 0, liftSufficient: null, goNoGoVerdict: 'unknown' }),
     );
@@ -74,9 +79,9 @@ describe('FlightPreparationFormPage', () => {
       getApiFlightPreparations: vi.fn().mockReturnValue(of({ items: [], totalCount: 0, page: 1, pageSize: 20 })),
       getApiFlightPreparations1: vi.fn(({ id }: { id: string }) => (server[id] ? of(server[id]) : throwError(() => httpError(404)))),
       postApiFlightPreparations: vi.fn(({ requestBody }: { requestBody: never }) =>
-        of({ id: 'server-1', status: 'Planned', updatedDate: '2026-08-09T09:00:00Z', details: requestBody })),
+        of({ id: 'server-1', status: 'Planned', updatedDate: '2026-08-09T09:00:00Z', details: requestBody, ofpEquipmentWeightPerPassengerKg: 7 })),
       putApiFlightPreparations: vi.fn(({ id, requestBody }: { id: string; requestBody: never }) =>
-        of({ id, status: 'Planned', updatedDate: '2026-08-09T09:00:00Z', details: requestBody })),
+        of({ id, status: 'Planned', updatedDate: '2026-08-09T09:00:00Z', details: requestBody, ofpEquipmentWeightPerPassengerKg: 7 })),
     };
   });
 
@@ -98,6 +103,7 @@ describe('FlightPreparationFormPage', () => {
         { provide: LOCAL_STORAGE, useValue: mockStorage },
         { provide: BalloonsService, useValue: { getApiBalloons: () => of(balloons) } },
         { provide: PilotsService, useValue: { getApiPilots: () => of([]) } },
+        { provide: ProfileService, useValue: { getApiProfile: () => of(profile) } },
         { provide: LiftCalculationService, useValue: { getApiLiftCalculationTotalLift: () => of({ totalLiftKg: 0 }) } },
         {
           provide: FlightAssessmentService,
@@ -167,7 +173,10 @@ describe('FlightPreparationFormPage', () => {
       paxBriefing: { paxBriefingText: '', paxBriefingVersion: '', paxBriefingIsCustom: false },
       ...overrides,
     };
-    server[id] = { id, status: 'Planned', updatedDate: '2026-08-08T17:42:00.000Z', details: toRequestDto(baseline as never, 'Weelde · 2026-08-08') };
+    server[id] = {
+      id, status: 'Planned', updatedDate: '2026-08-08T17:42:00.000Z', details: toRequestDto(baseline as never, 'Weelde · 2026-08-08'),
+      ofpEquipmentWeightPerPassengerKg: 9,
+    };
     return baseline;
   }
 
@@ -232,6 +241,104 @@ describe('FlightPreparationFormPage', () => {
 
     expect(fixture.componentInstance['form']().controls.loadCalculation.getRawValue()).toMatchObject({
       envelopeWeightKg: 100, basketWeightKg: 11, burnerWeightKg: 12, cylindersWeightKg: 13,
+    });
+  });
+
+  describe('snapshot on select (issue #60)', () => {
+    const other = { ...balloon, id: 'b2', registration: 'OO-XYZ', envelopeWeightKg: 120, basketWeightKg: 95, burnerWeightKg: 35, cylindersWeightKg: 60 };
+    const savedLoad = { envelopeWeightKg: 118, basketWeightKg: 90, burnerWeightKg: 25, cylindersWeightKg: 60, maxAltitudeFt: 4500, liftUnits: 0, totalLiftKg: 0, loadRemarks: '', passengers: [] };
+
+    async function pickBalloon(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }, q: <T extends HTMLElement>(id: string) => T | null, id: string) {
+      const select = q<HTMLSelectElement>('balloon')!;
+      select.value = id;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('re-snapshots on every pick while the new flight is not saved yet, without asking', async () => {
+      const { fixture, q } = await createComponent(null, [balloon, other]);
+      await pickBalloon(fixture, q, 'b1');
+      await pickBalloon(fixture, q, 'b2');
+
+      expect(fixture.componentInstance['form']().controls.loadCalculation.getRawValue()).toMatchObject({
+        envelopeWeightKg: 120, basketWeightKg: 95, burnerWeightKg: 35, cylindersWeightKg: 60,
+      });
+      expect(q('replace-weights-dialog')?.querySelector('.modal')).toBeFalsy();
+    });
+
+    it('asks before replacing a saved flight\'s weights, and replaces them only when confirmed', async () => {
+      seedSavedFlight('flight-1', { loadCalculation: savedLoad });
+      const { fixture, q, click } = await createComponent('flight-1', [balloon, other]);
+      await pickBalloon(fixture, q, 'b2');
+
+      const form = fixture.componentInstance['form']();
+      expect(form.controls.loadCalculation.getRawValue()).toMatchObject({ envelopeWeightKg: 118, burnerWeightKg: 25 });
+      expect(q('replace-weights-copy')?.textContent).toContain('OO-XYZ');
+      expect(q('replace-weights-table')?.textContent).toContain('35 kg');
+
+      await click('replace-weights');
+      expect(form.controls.loadCalculation.getRawValue()).toMatchObject({
+        envelopeWeightKg: 120, basketWeightKg: 95, burnerWeightKg: 35, cylindersWeightKg: 60,
+      });
+      expect(form.controls.loadCalculation.dirty).toBe(true);
+      expect(q('replace-weights-copy')).toBeNull();
+    });
+
+    it('keeps a saved flight\'s weights when the pilot declines, while the balloon still changes', async () => {
+      seedSavedFlight('flight-1', { loadCalculation: savedLoad });
+      const { fixture, q, click } = await createComponent('flight-1', [balloon, other]);
+      await pickBalloon(fixture, q, 'b2');
+      await click('keep-weights');
+
+      const form = fixture.componentInstance['form']();
+      expect(form.controls.general.controls.balloonId.value).toBe('b2');
+      expect(form.controls.loadCalculation.getRawValue()).toMatchObject({ envelopeWeightKg: 118, basketWeightKg: 90, burnerWeightKg: 25, cylindersWeightKg: 60 });
+      expect(q('replace-weights-copy')).toBeNull();
+    });
+
+    it('pre-fills operator name and PIC weight on a new flight from the profile, without making it dirty', async () => {
+      profile = { operatorName: 'Skyline Ballooning', picWeightKg: 82 };
+      const { fixture, q, expandSection } = await createComponent();
+      await expandSection('Ofp');
+
+      const form = fixture.componentInstance['form']();
+      expect(form.controls.ofp.getRawValue()).toMatchObject({ ofpOperatorName: 'Skyline Ballooning', ofpPicWeightKg: 82 });
+      expect(form.dirty).toBe(false);
+      expect(q('ofp-profile-hint')?.textContent).toContain('FROM YOUR PROFILE');
+    });
+
+    it('points to the profile settings on a new flight when the profile is empty', async () => {
+      const { q, expandSection } = await createComponent();
+      await expandSection('Ofp');
+
+      expect(q('ofp-profile-hint')?.textContent).toContain('SETTINGS → PROFILE');
+    });
+
+    it('never replaces a saved flight\'s operator values with the current profile', async () => {
+      profile = { operatorName: 'New Operator', picWeightKg: 95 };
+      seedSavedFlight('flight-1');
+      const { fixture, q, expandSection } = await createComponent('flight-1');
+      await expandSection('Ofp');
+
+      expect(fixture.componentInstance['form']().controls.ofp.getRawValue()).toMatchObject({ ofpOperatorName: 'Nimbus Balloons', ofpPicWeightKg: 82 });
+      expect(q('ofp-profile-hint')).toBeNull();
+    });
+
+    it('sends no equipment weight for a new flight, so the server uses the current OFP setting', async () => {
+      const fresh = await createComponent();
+      await new Promise((r) => setTimeout(r, 200));
+      fresh.fixture.detectChanges();
+      expect(assessmentApi.mock.calls.at(-1)?.[0]).toMatchObject({ requestBody: { equipmentWeightPerPassengerKg: null } });
+    });
+
+    it('sends a saved flight\'s equipment-weight snapshot with the live assessment', async () => {
+      seedSavedFlight('flight-1');
+      const saved = await createComponent('flight-1');
+      await new Promise((r) => setTimeout(r, 200));
+      saved.fixture.detectChanges();
+      expect(assessmentApi.mock.calls.at(-1)?.[0]).toMatchObject({ requestBody: { equipmentWeightPerPassengerKg: 9 } });
     });
   });
 

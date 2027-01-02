@@ -8,5 +8,6 @@ export type FlightPreparationDto = {
     status: string;
     updatedDate: string | null;
     details: FlightPreparationRequestDto;
+    ofpEquipmentWeightPerPassengerKg: number | string;
 };
 

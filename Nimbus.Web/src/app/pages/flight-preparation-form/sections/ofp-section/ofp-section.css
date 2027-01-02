@@ -1,1 +1,5 @@
 /* Section-specific overrides, if any — shared field styling lives in ../section-fields.css. */
+
+/* Issue #60: where operator name and PIC weight came from on a new flight (profile mockup frame 3A). */
+.profile-hint { font: 11px var(--mono); color: var(--fnt); display: flex; gap: 6px; align-items: center; margin: -4px 0 12px; }
+.profile-hint a { color: var(--ac); }
