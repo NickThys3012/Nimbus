@@ -155,8 +155,11 @@ its header. There is no mockup for the forecast table itself; the sunrise/sunset
 
 `GET /api/weather/wind-series?latitude=&longitude=&fromUtc=&toUtc=&model=` returns hourly wind snapshots between two UTC
 hours: `WindSeriesDto { model, requestedFromUtc, requestedToUtc, fromUtc, toUtc, shortfallHours, gapHoursUtc[],
-providerAvailable, snapshots[] }`. Each snapshot is `{ hourUtc, levels[] }` with the same levels as the wind profile
-(#46): 10, 20, 50, 100, 150, 200 m above ground plus 950/925/900/850 hPa, lowest first. Data is Open-Meteo, knots, one
+providerAvailable, snapshots[] }`. Each snapshot is `{ hourUtc, levels[] }`, lowest first: the 10-200 m levels the model has,
+950/925/900/850 hPa like the wind profile (#46), and also 800/700/600/500/400/300 hPa (about 1.9 to 9 km), so every cruise
+altitude the simulator accepts (up to 30,000 ft) has its own wind. Above its highest level the simulator keeps that level's
+wind, so with 850 hPa on top every cruise above about 4,500 ft flew the same track. The upper levels are required here: an
+hour without one is a gap. The wind-profile table does not show them. Data is Open-Meteo, knots, one
 request for the whole window. `model` defaults to `OpenMeteo:ForecastModel` (`icon_seamless`), and only the models
 the wind profile accepts (`WindProfileMapper.SupportedModels`) are allowed. Nothing is stored. No UI: it is for the simulator.
 

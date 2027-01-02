@@ -220,5 +220,7 @@ public class VerificationEmailHandlerTests
         public void UserFetchedByEmail() {}
 
         public void UsersRegistered() {}
+
+        public void TrajectoryMapCacheLookup(MapCacheOutcome outcome) {}
     }
 }

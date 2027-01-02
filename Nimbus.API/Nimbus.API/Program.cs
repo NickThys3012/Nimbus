@@ -155,6 +155,8 @@ try
     // audit table (rejected requests never reach the action, so they are not recorded).
     var loginPermits = builder.Configuration.GetValue("RateLimiting:Login:PermitLimit", 10);
     var loginWindow = TimeSpan.FromSeconds(builder.Configuration.GetValue("RateLimiting:Login:WindowSeconds", 60));
+    var mapTilePermits = builder.Configuration.GetValue("RateLimiting:MapTiles:PermitsPerMinute", 1200);
+    var powerLinePermits = builder.Configuration.GetValue("RateLimiting:PowerLines:PermitsPerMinute", 30);
     builder.Services.AddRateLimiter(limiter =>
     {
         limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -164,6 +166,22 @@ try
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = loginPermits, Window = loginWindow, QueueLimit = 0
+                }));
+        // A map view loads a few dozen tiles and panning a few dozen more; bulk downloading through the proxy is not allowed by
+        // the tile provider's usage policy (issue #55). Cached tiles count too: the limit is on the client, not on the provider.
+        limiter.AddPolicy(AuthorizationPolicies.MapTilesRateLimit, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = mapTilePermits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+                }));
+        limiter.AddPolicy(AuthorizationPolicies.PowerLinesRateLimit, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = powerLinePermits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
                 }));
     });
     builder.Services.AddScoped<TokenService>();

@@ -66,6 +66,17 @@ public class GetWindProfileHandlerTests
         Assert.That(ex!.Errors["Model"][0], Does.Contain("950 hPa"));
     }
 
+    [Test]
+    public async Task TheIconModelsLackOf20_50And150Metres_IsNotAnError_TheOtherLevelsAreReturned()
+    {
+        var client = new FakeClient(ProviderResult.Ok(Raw("wind_speed_20m", "wind_speed_50m", "wind_speed_150m")));
+
+        var dto = await Handler(client).Handle(new GetWindProfileQuery(51, 4), default);
+
+        Assert.That(dto.Levels.Where(l => l.AltitudeSource == "agl").Select(l => l.AltitudeM), Is.EqualTo(new[] { 10, 100, 200 }));
+        Assert.That(dto.Levels, Has.Count.EqualTo(7));
+    }
+
     [TestCase("ecmwf_ifs", false)]
     [TestCase("jma_gsm", false)]
     [TestCase("icon_d2", true)]

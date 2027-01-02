@@ -51,7 +51,7 @@ public class GetWindSeriesHandlerTests
         var dto = await Handler(client).Handle(new GetWindSeriesQuery(51.1568, 4.0439, Now.AddHours(2), Now.AddHours(5)), default);
 
         Assert.That(dto.Snapshots.Select(s => s.HourUtc), Is.EqualTo(new[] { Now.AddHours(2), Now.AddHours(3), Now.AddHours(4), Now.AddHours(5) }));
-        Assert.That(dto.Snapshots.All(s => s.Levels.Count == 10), Is.True);
+        Assert.That(dto.Snapshots.All(s => s.Levels.Count == 16), Is.True, "10-200 m, and 950 up to 300 hPa");
         Assert.That(dto.ShortfallHours, Is.EqualTo(0));
         Assert.That(dto.GapHoursUtc, Is.Empty);
         Assert.That(dto.ProviderAvailable, Is.True);
@@ -135,6 +135,32 @@ public class GetWindSeriesHandlerTests
         Assert.That(dto.Snapshots.Select(s => s.HourUtc), Does.Not.Contain(gap));
         Assert.That(dto.Snapshots, Has.Count.EqualTo(3));
         Assert.That(dto.Snapshots.SelectMany(s => s.Levels).All(l => l.SpeedKt > 0), Is.True);
+    }
+
+    // The regression behind every empty simulation on the default model: icon_seamless never returns 20, 50 or 150 m.
+    [Test]
+    public async Task HoursWithoutSomeLowLevels_AreStillSnapshots_NotGaps()
+    {
+        var client = new FakeClient((f, t) => Hours(f, t, _ => Full("wind_speed_20m", "wind_speed_50m", "wind_speed_150m")));
+
+        var dto = await Handler(client).Handle(new GetWindSeriesQuery(51, 4, Now, Now.AddHours(3)), default);
+
+        Assert.That(dto.GapHoursUtc, Is.Empty);
+        Assert.That(dto.Snapshots, Has.Count.EqualTo(4));
+        Assert.That(dto.Snapshots.All(s => s.Levels.Count == 13), Is.True);
+    }
+
+    // Above its highest level the simulator keeps that level's wind: an hour without the upper levels must be a gap, never a
+    // snapshot that silently tops out at 850 hPa.
+    [Test]
+    public async Task AnHourWithoutAnUpperLevel_IsAGap()
+    {
+        var client = new FakeClient((f, t) => Hours(f, t, h => h == Now.AddHours(1) ? Full("wind_direction_500hPa") : Full()));
+
+        var dto = await Handler(client).Handle(new GetWindSeriesQuery(51, 4, Now, Now.AddHours(2)), default);
+
+        Assert.That(dto.GapHoursUtc, Is.EqualTo(new[] { Now.AddHours(1) }));
+        Assert.That(dto.Snapshots, Has.Count.EqualTo(2));
     }
 
     [Test]

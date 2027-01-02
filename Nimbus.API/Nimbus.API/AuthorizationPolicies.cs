@@ -9,4 +9,10 @@ public static class AuthorizationPolicies
     public const string Authenticated = "Authenticated";
 
     public const string LoginRateLimit = "login";
+
+    /// <summary>Per-IP cap on the map tile proxy (issue #55): generous for panning, but no bulk download through our user agent.</summary>
+    public const string MapTilesRateLimit = "map-tiles";
+
+    /// <summary>Per-IP cap on the power-line overlay (issue #56): a map asks once per simulation; Overpass is a shared volunteer service.</summary>
+    public const string PowerLinesRateLimit = "power-lines";
 }

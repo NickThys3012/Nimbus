@@ -29,6 +29,15 @@ public class ExceptionStatusMappingTests
     }
 
     [Test]
+    public async Task BadRequestException_Answers400_WhileAnOrdinaryValidationExceptionStaysA422()
+    {
+        var failure = new[] { new FluentValidation.Results.ValidationFailure("South", "bad") };
+
+        Assert.That(await StatusFor(new BadRequestException(failure)), Is.EqualTo(StatusCodes.Status400BadRequest));
+        Assert.That(await StatusFor(new ValidationException(failure)), Is.EqualTo(StatusCodes.Status422UnprocessableEntity));
+    }
+
+    [Test]
     public async Task NotFoundException_StillAnswers404()
     {
         Assert.That(await StatusFor(new NotFoundException("FlightPreparation", Guid.NewGuid())), Is.EqualTo(StatusCodes.Status404NotFound));

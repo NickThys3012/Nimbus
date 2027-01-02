@@ -1,0 +1,58 @@
+@switch (empty()) {
+  @case (null) {
+    <div class="map-frame">
+      <div #map class="map" data-testid="trajectory-map" role="img" [attr.aria-label]="'Predicted tracks for ' + trajectories().length + ' cruise altitudes'"></div>
+      <div class="map-legend" data-testid="trajectory-legend">
+        @for (item of legend(); track item.label) {
+          <span><span class="alt-dot" [style.background]="item.color"></span>{{ item.label }}</span>
+        }
+        @if (failed()) {
+          <span class="failed" data-testid="trajectory-failed"><i class="ti ti-alert-triangle" aria-hidden="true"></i>failed: {{ failed() }}</span>
+        }
+        <button
+          type="button"
+          class="power-toggle"
+          data-testid="power-toggle"
+          [attr.aria-pressed]="showPowerLines()"
+          [title]="showPowerLines() ? 'Hide high-voltage power lines' : 'Show high-voltage power lines'"
+          (click)="togglePowerLines()"
+        >
+          <span class="power-swatch" aria-hidden="true"></span>power lines
+          @switch (powerLineState()) {
+            @case ('off') { <span class="power-note">off</span> }
+            @case ('loading') { <span class="power-note">loading…</span> }
+            @case ('unavailable') { <span class="power-note warn" data-testid="power-unavailable">unavailable</span> }
+            @case ('too-large') { <span class="power-note">area too large</span> }
+          }
+        </button>
+        @if (simulation()?.dataSource; as source) {
+          <span class="source">source: {{ source }}</span>
+        }
+      </div>
+    </div>
+  }
+  @case ('no-simulation') {
+    <div class="placeholder" data-testid="trajectory-map-empty">
+      <Nimbus-empty-state icon="ti-route">
+        <strong>No simulation yet</strong>
+        <span>Run a simulation to see the predicted tracks on the map.</span>
+      </Nimbus-empty-state>
+    </div>
+  }
+  @case ('no-wind') {
+    <div class="placeholder" data-testid="trajectory-map-empty">
+      <Nimbus-empty-state icon="ti-wind-off">
+        <strong>No wind data</strong>
+        <span>The forecast does not cover this launch time or place, so no track could be predicted.</span>
+      </Nimbus-empty-state>
+    </div>
+  }
+  @case ('all-failed') {
+    <div class="placeholder" data-testid="trajectory-map-empty">
+      <Nimbus-empty-state icon="ti-alert-triangle">
+        <strong>No track could be computed</strong>
+        <span>The simulation failed for every altitude ({{ failed() }}). Try again.</span>
+      </Nimbus-empty-state>
+    </div>
+  }
+}

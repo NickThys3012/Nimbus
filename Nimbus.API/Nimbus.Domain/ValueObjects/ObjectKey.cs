@@ -21,7 +21,9 @@ namespace Nimbus.Domain.ValueObjects;
 ///     </para>
 ///     <para>
 ///         <c>map-cache</c> is not owner/flight scoped — it holds shared, content-addressable tiles
-///         that outlive any single flight — so it uses <see cref="ForSharedAsset" /> instead.
+///         that outlive any single flight — so it uses <see cref="ForSharedAsset" /> instead. Cached images drawn from a
+///         user's own data (the rendered trajectory maps of issue #58) are still kept per owner, under
+///         <c>{ownerId}/{fileName}</c> (<see cref="ForOwnerCacheEntry" />): one owner's cache entry is never served to another.
 ///     </para>
 /// </remarks>
 public sealed class ObjectKey
@@ -52,6 +54,26 @@ public sealed class ObjectKey
         ValidateFileName(fileName);
 
         return new ObjectKey($"{ownerId:D}/{flightId:D}/{fileName}");
+    }
+
+    /// <summary>
+    ///     Builds the key for a cache entry derived from one owner's data, not tied to one flight (<c>map-cache</c>, issue #58):
+    ///     <c>{ownerId}/{fileName}</c>.
+    /// </summary>
+    public static ObjectKey ForOwnerCacheEntry(Guid ownerId, string fileName)
+    {
+        if (ownerId == Guid.Empty)
+        {
+            throw new DomainException("Object key requires a non-empty owner id.");
+        }
+
+        ValidateFileName(fileName);
+        if (fileName.Contains('/', StringComparison.Ordinal))
+        {
+            throw new DomainException("A cache entry's file name must not contain a folder.");
+        }
+
+        return new ObjectKey($"{ownerId:D}/{fileName}");
     }
 
     /// <summary>

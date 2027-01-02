@@ -18,9 +18,11 @@ import { LaunchLocationsService } from './services/LaunchLocationsService';
 import { LiftCalculationService } from './services/LiftCalculationService';
 import { OfpSettingsService } from './services/OfpSettingsService';
 import { PilotsService } from './services/PilotsService';
+import { PowerLinesService } from './services/PowerLinesService';
 import { ProfileService } from './services/ProfileService';
 import { SolarService } from './services/SolarService';
 import { TelemetryService } from './services/TelemetryService';
+import { TrajectoryService } from './services/TrajectoryService';
 import { WeatherService } from './services/WeatherService';
 @NgModule({
     imports: [HttpClientModule],
@@ -53,9 +55,11 @@ import { WeatherService } from './services/WeatherService';
         LiftCalculationService,
         OfpSettingsService,
         PilotsService,
+        PowerLinesService,
         ProfileService,
         SolarService,
         TelemetryService,
+        TrajectoryService,
         WeatherService,
     ]
 })
